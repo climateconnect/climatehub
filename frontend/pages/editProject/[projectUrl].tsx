@@ -1,6 +1,5 @@
 import { Link, Typography } from "@mui/material";
 import { styled } from "@mui/material/styles";
-import NextCookies from "next-cookies";
 import React, { useContext, useState } from "react";
 import ROLE_TYPES from "../../public/data/role_types";
 import { apiRequest, getLocalePrefix, sendToLogin } from "../../public/lib/apiOperations";
@@ -25,7 +24,7 @@ const ErrorTitle = styled(Typography)(({ theme }) => ({
 }));
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const texts = getTexts({ page: "project", locale: ctx.locale });
   if (ctx.req && !auth_token) {
     const message = texts.please_log_in_to_edit_project;

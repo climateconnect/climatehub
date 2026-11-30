@@ -378,12 +378,12 @@ export default function SettingsPage({ settings, setSettings, token, setMessage 
     const oneYearFromNow = new Date(now.setFullYear(now.getFullYear() + 1));
     let hasChanges = false;
     Object.keys(cookiePreferences).map((p) => {
-      if (cookies.get(p) === "true" && cookiePreferences[p] === false) {
+      if (cookies.get(p) === true && cookiePreferences[p] === false) {
         cookies.remove(p, { path: "/" });
         if (p === "acceptedStatistics") removeUnnecesaryCookies();
         hasChanges = true;
       }
-      if (cookies.get(p) !== "true" && cookiePreferences[p] === true) {
+      if (cookies.get(p) !== true && cookiePreferences[p] === true) {
         cookies.set(p, true, { path: "/", expires: oneYearFromNow, sameSite: "lax" });
         hasChanges = true;
       }

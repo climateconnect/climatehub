@@ -1,4 +1,3 @@
-import NextCookies from "next-cookies";
 import React, { useContext, useEffect, useMemo } from "react";
 import Cookies from "universal-cookie";
 import { getSectorOptions, getSkillsOptions } from "../../public/lib/getOptions";
@@ -16,7 +15,6 @@ import { useMediaQuery, Theme } from "@mui/material";
 import getTexts from "../../public/texts/texts";
 
 export async function getServerSideProps(ctx) {
-  const { hideInfo } = NextCookies(ctx);
   const locale = ctx.locale ?? "en";
   const [location_filtered_by, sectorOptions, skills] = await Promise.all([
     getLocationFilteredBy(ctx.query, locale),
@@ -26,7 +24,6 @@ export async function getServerSideProps(ctx) {
   return {
     props: nullifyUndefinedValues({
       filterChoices: { sectors: sectorOptions, skills },
-      hideInfo: hideInfo === "true",
       initialLocationFilter: location_filtered_by,
     }),
   };

@@ -1,5 +1,4 @@
 import { styled } from "@mui/material/styles";
-import NextCookies from "next-cookies";
 import React, { useContext } from "react";
 import { apiRequest } from "../public/lib/apiOperations";
 import getTexts from "../public/texts/texts";
@@ -16,7 +15,7 @@ const Forest = styled("div")({
 });
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const donorsWithBadges = await getDonorsWithBadges(auth_token, ctx.locale);
   const possibleBadges = await getPossibleDonorBadges(auth_token, ctx.locale);
   return {
