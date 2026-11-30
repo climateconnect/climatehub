@@ -140,6 +140,7 @@ from organization.utility.requests import (
     MembershipRequestsManager,
     is_plain_text,
     remove_approved_membership_request,
+    remove_membership_requests,
 )
 from organization.utility.sector import (
     create_context_for_hub_specific_sector,
@@ -1402,33 +1403,36 @@ class AddProjectMembersView(APIView):
                 )
                 continue
             user_role = roles.filter(id=int(member["permission_type_id"])).first()
-            if user and not (user_inactive):
-                new_member = ProjectMember.objects.create(
-                    project=project,
-                    user=user,
-                    role=user_role,
-                    role_in_project=member["role_in_project"],
-                )
-                if "availability" in member.keys():
-                    try:
-                        user_availability = Availability.objects.filter(
-                            id=int(member["availability"])
-                        ).first()
-                        new_member.availability = user_availability
-                        new_member.save()
-                    except Availability.DoesNotExist:
-                        raise NotFound(
-                            detail="Availability not found.",
-                            code=status.HTTP_404_NOT_FOUND,
-                        )
-                logger.info("Project member created for user {}".format(user.id))
-            elif user and user_inactive:
-                record = ProjectMember.objects.get(project=project, user=user)
-                record.is_active = True
-                record.save()
-                logger.info("Project member reactivated for user {}".format(user.id))
-
-                logger.info("Project member created for user {}".format(user.id))
+            # a direct add overrides any join request, so both happen together
+            with transaction.atomic():
+                if user and not (user_inactive):
+                    new_member = ProjectMember.objects.create(
+                        project=project,
+                        user=user,
+                        role=user_role,
+                        role_in_project=member["role_in_project"],
+                    )
+                    if "availability" in member.keys():
+                        try:
+                            user_availability = Availability.objects.filter(
+                                id=int(member["availability"])
+                            ).first()
+                            new_member.availability = user_availability
+                            new_member.save()
+                        except Availability.DoesNotExist:
+                            raise NotFound(
+                                detail="Availability not found.",
+                                code=status.HTTP_404_NOT_FOUND,
+                            )
+                    logger.info("Project member created for user {}".format(user.id))
+                elif user and user_inactive:
+                    record = ProjectMember.objects.get(project=project, user=user)
+                    record.is_active = True
+                    record.save()
+                    logger.info(
+                        "Project member reactivated for user {}".format(user.id)
+                    )
+                remove_membership_requests(user, project)
 
         return Response(
             {"message": "Member added to the project"}, status=status.HTTP_201_CREATED
@@ -1501,14 +1505,17 @@ class ChangeProjectCreator(APIView):
             new_creator.save()
         else:
             # create new creator profile and update old creator profile
-            new_creator = ProjectMember.objects.create(
-                role=roles.filter(role_type=Role.ALL_TYPE)[0],
-                project=project,
-                user=new_creator_user,
-            )
-            if "role_in_project" in request.data:
-                new_creator.role_in_project = request.data["role_in_project"]
-            new_creator.save()
+            # a direct add overrides any join request, so both happen together
+            with transaction.atomic():
+                new_creator = ProjectMember.objects.create(
+                    role=roles.filter(role_type=Role.ALL_TYPE)[0],
+                    project=project,
+                    user=new_creator_user,
+                )
+                if "role_in_project" in request.data:
+                    new_creator.role_in_project = request.data["role_in_project"]
+                new_creator.save()
+                remove_membership_requests(new_creator_user, project)
         old_creator = ProjectMember.objects.filter(user=request.user, project=project)[
             0
         ]

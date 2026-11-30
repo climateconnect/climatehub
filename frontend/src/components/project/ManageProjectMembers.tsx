@@ -87,18 +87,18 @@ export default function ManageProjectMembers({
   const onSubmit = async () => {
     if (!verifyInput()) return false;
     const allChangedMembers = getAllChangedMembers();
-    return Promise.all(
+    // wait for every call before redirecting, so the project page loads the saved state
+    const results = await Promise.allSettled(
       allChangedMembers.map((m) => {
-        if (m.operation === "delete") deleteMember(m, locale);
-        if (m.operation === "update") updateMember(m, locale);
-        if (m.operation === "create") {
-          createMembers(m.team_members, locale);
-        }
-        if (m.operation === "creator_change") {
-          updateCreator(m.new_creator, locale);
-        }
+        if (m.operation === "delete") return deleteMember(m, locale);
+        if (m.operation === "update") return updateMember(m, locale);
+        if (m.operation === "create") return createMembers(m.team_members, locale);
+        if (m.operation === "creator_change") return updateCreator(m.new_creator, locale);
       })
     );
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed.length > 0) throw failed.map((r) => r.reason);
+    return true;
   };
 
   const getAllChangedMembers = () => {
@@ -150,44 +150,40 @@ export default function ManageProjectMembers({
     return member.id === user.id || hasGreaterRole(user_role.role_type, member.role.role_type);
   };
 
-  const deleteMember = (m, locale) => {
+  const deleteMember = (m, locale) =>
     apiRequest({
       method: "delete",
       url: "/api/projects/" + project.url_slug + "/members/" + m.member_id + "/",
       token: token,
       locale: locale,
-    }).catch(console.error);
-  };
+    });
 
-  const updateMember = (m, locale) => {
+  const updateMember = (m, locale) =>
     apiRequest({
       method: "patch",
       url: "/api/projects/" + project.url_slug + "/members/" + m.member_id + "/",
       token: token,
       payload: parseMemberForUpdateRequest(m, project),
       locale: locale,
-    }).catch(console.error);
-  };
+    });
 
-  const createMembers = (team_members, locale) => {
+  const createMembers = (team_members, locale) =>
     apiRequest({
       method: "post",
       url: "/api/projects/" + project.url_slug + "/add_members/",
       token: token,
       payload: parseMembersForCreateRequest(team_members, project),
       locale: locale,
-    }).catch(console.error);
-  };
+    });
 
-  const updateCreator = (new_creator, locale) => {
+  const updateCreator = (new_creator, locale) =>
     apiRequest({
       method: "post",
       url: "/api/projects/" + project.url_slug + "/change_creator/",
       token: token,
       payload: parseMemberForUpdateRequest(new_creator, project),
       locale: locale,
-    }).catch(console.error);
-  };
+    });
   return (
     <>
       <Headline variant="h4">{texts.manage_members_of_project}</Headline>

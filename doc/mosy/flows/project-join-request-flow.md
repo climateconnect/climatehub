@@ -22,6 +22,13 @@ Clicking **Join** sends the request immediately with an empty message (no defaul
 
 After a join request is created, the backend notifies every project admin in-app and by email (spec `20261126_1000_issue_2308_join_request_message_in_admin_email.md`). The email contains the requester's message only when one was written (optional plain text; no message block when empty). The EN/DE Mailjet templates are maintained by hand in Mailjet (not in the repo) and must show the message block conditionally. The in-app notification text does not include the message.
 
+## Request clean-up (independent of the toggle; spec `20261130_1328_issue_2377_clear_join_requests_on_manual_add.md`)
+
+- **Direct add by an admin**: when an admin adds a person to the team directly (Manage members: add as member, which also reactivates a former member, or add as new Super Admin), any join request of that person for that project is deleted, whatever its status, together with its notifications. Membership change and deletion happen together per person.
+- **Membership ends** (leave or removal by an admin): only an approved request is deleted, so the person can request to join again; a rejected request is kept (#2350).
+- **One-off repair**: the management command `cleanup_stale_membership_requests` deletes approved requests of people who are no longer active members, and pending or rejected requests of people who are active members. Run with `--dry-run` first.
+- **Manage members save**: the page redirects to the project only after all its calls have finished, so the team tab loads the saved members and open requests; if any call fails, the generic "not all your updates have worked" message is shown.
+
 ## Viewing a join request (toggle on; spec `20261109_1000_issue_2310_show_join_request_dialog.md`)
 
 **Admin**
