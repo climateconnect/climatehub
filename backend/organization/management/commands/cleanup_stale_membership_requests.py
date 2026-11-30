@@ -11,8 +11,10 @@ logger = logging.getLogger(__name__)
 
 class Command(BaseCommand):
     help = (
-        "Deletes APPROVED project membership requests whose user has no active "
-        "ProjectMember row, so former members can request to join again."
+        "Deletes project membership requests that contradict the membership: "
+        "APPROVED requests whose user has no active ProjectMember row, so former "
+        "members can request to join again, and PENDING or REJECTED requests whose "
+        "user is an active member, left over from admins adding them directly."
     )
 
     def add_arguments(self, parser):
@@ -39,24 +41,49 @@ class Command(BaseCommand):
         has_active_member = ProjectMember.objects.filter(
             user=OuterRef("user"), project=OuterRef("target_project"), is_active=True
         )
-        stale = MembershipRequests.objects.filter(
+        project_requests = MembershipRequests.objects.filter(
             target_membership_type=MembershipTarget.PROJECT.value,
-            request_status=RequestStatus.APPROVED.value,
             target_project__isnull=False,
-        ).filter(~Exists(has_active_member))
+        )
+        categories = [
+            (
+                "approved request without active membership",
+                project_requests.filter(
+                    request_status=RequestStatus.APPROVED.value
+                ).filter(~Exists(has_active_member)),
+            ),
+            (
+                "open or rejected request of active member",
+                project_requests.filter(
+                    request_status__in=[
+                        RequestStatus.PENDING.value,
+                        RequestStatus.REJECTED.value,
+                    ]
+                ).filter(Exists(has_active_member)),
+            ),
+        ]
 
-        for req in stale:
-            self.stdout.write(
-                f"{'Would delete' if dry_run else 'Deleting'}: user_id={req.user_id} "
-                f"project_id={req.target_project_id} request_id={req.id}"
-            )
-            logger.info(
-                f"Stale membership request user_id={req.user_id} "
-                f"project_id={req.target_project_id} request_id={req.id}"
-            )
-        count = stale.count()
-        if not dry_run:
-            stale.delete()
+        count = 0
+        for reason, stale in categories:
+            # read once, so the printed list, the count and the deletion match
+            stale = list(stale)
+            for req in stale:
+                status_name = RequestStatus(req.request_status).name
+                self.stdout.write(
+                    f"{'Would delete' if dry_run else 'Deleting'}: user_id={req.user_id} "
+                    f"project_id={req.target_project_id} request_id={req.id} "
+                    f"status={status_name} ({reason})"
+                )
+                logger.info(
+                    f"Stale membership request user_id={req.user_id} "
+                    f"project_id={req.target_project_id} request_id={req.id} "
+                    f"status={status_name} ({reason})"
+                )
+            count += len(stale)
+            if not dry_run:
+                MembershipRequests.objects.filter(
+                    id__in=[req.id for req in stale]
+                ).delete()
         self.stdout.write(
             f"{count} stale request(s) {'found' if dry_run else 'deleted'}."
         )
