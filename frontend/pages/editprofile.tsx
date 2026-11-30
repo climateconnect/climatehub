@@ -1,4 +1,3 @@
-import Cookies from "next-cookies";
 import React, { useContext, useRef, useState } from "react";
 
 import { apiRequest } from "../public/lib/apiOperations";
@@ -16,7 +15,7 @@ import theme from "../src/themes/theme";
 import { getSectorOptions } from "../public/lib/getOptions";
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = Cookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const hubUrl = ctx.query.hub;
   const [
     skillsOptions,

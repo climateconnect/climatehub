@@ -2,7 +2,6 @@ import { Alert, Box, Button, Container, Divider, Typography, useMediaQuery } fro
 import { styled, Theme } from "@mui/material/styles";
 import AccountBoxIcon from "@mui/icons-material/AccountBox";
 import LocationOnIcon from "@mui/icons-material/LocationOn";
-import NextCookies from "next-cookies";
 import React, { useContext, useEffect, useState } from "react";
 import Cookies from "universal-cookie";
 import ROLE_TYPES from "../../public/data/role_types";
@@ -83,7 +82,7 @@ const NoContentYet = styled(Typography)(({ theme }) => ({
 }));
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const organizationUrl = encodeURI(ctx.query.organizationUrl);
   const hubUrl = ctx.query.hub;
   const [

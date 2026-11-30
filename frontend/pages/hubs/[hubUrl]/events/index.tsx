@@ -1,5 +1,4 @@
 import { GetServerSideProps, GetServerSidePropsContext } from "next";
-import NextCookies from "next-cookies";
 import React from "react";
 import { extractHubUrlsFromContext, getAllHubs } from "../../../../public/lib/hubOperations";
 import { getSectorOptions } from "../../../../public/lib/getOptions";
@@ -43,7 +42,7 @@ export async function getHubEventsServerSideProps(ctx: GetServerSidePropsContext
   }
 
   const locale = ctx.locale ?? "en";
-  const token = NextCookies(ctx).auth_token;
+  const token = ctx.req.cookies.auth_token;
 
   const hubs = await getAllHubs(locale);
   const hubExists = hubs.some((h: any) => h.url_slug === parentHubUrl || h.url_slug === hubSlug);

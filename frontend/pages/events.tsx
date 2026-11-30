@@ -1,5 +1,4 @@
 import { GetServerSideProps } from "next";
-import NextCookies from "next-cookies";
 import React, { useContext, useMemo } from "react";
 import { Theme, useMediaQuery } from "@mui/material";
 import { getSectorOptions } from "../public/lib/getOptions";
@@ -33,7 +32,7 @@ export const getServerSideProps: GetServerSideProps = async (ctx) => {
   }
 
   const locale = ctx.locale ?? "en";
-  const token = NextCookies(ctx).auth_token;
+  const token = ctx.req.cookies.auth_token;
 
   const [sectorOptions, { initialLocation, initialRadius, locationParams }] = await Promise.all([
     getSectorOptions(locale),

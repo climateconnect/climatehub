@@ -1,6 +1,5 @@
 import { Container, Typography } from "@mui/material";
 import { styled } from "@mui/material/styles";
-import Cookies from "next-cookies";
 import React, { useContext, useState } from "react";
 
 import ROLE_TYPES from "../../public/data/role_types";
@@ -25,7 +24,7 @@ const Headline = styled(Typography)(({ theme }) => ({
 }));
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = Cookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const hubUrl = ctx.query.hub;
   const texts = getTexts({ page: "organization", locale: ctx.locale });
   if (ctx.req && !auth_token) {
