@@ -65,6 +65,8 @@ class Command(BaseCommand):
 
         count = 0
         for reason, stale in categories:
+            # read once, so the printed list, the count and the deletion match
+            stale = list(stale)
             for req in stale:
                 status_name = RequestStatus(req.request_status).name
                 self.stdout.write(
@@ -77,9 +79,11 @@ class Command(BaseCommand):
                     f"project_id={req.target_project_id} request_id={req.id} "
                     f"status={status_name} ({reason})"
                 )
-            count += stale.count()
+            count += len(stale)
             if not dry_run:
-                stale.delete()
+                MembershipRequests.objects.filter(
+                    id__in=[req.id for req in stale]
+                ).delete()
         self.stdout.write(
             f"{count} stale request(s) {'found' if dry_run else 'deleted'}."
         )

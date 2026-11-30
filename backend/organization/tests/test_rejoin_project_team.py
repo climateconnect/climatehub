@@ -10,7 +10,11 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from climateconnect_api.models import Availability, Language, Role, UserProfile
-from climateconnect_api.models.notification import Notification, UserNotification
+from climateconnect_api.models.notification import (
+    EmailNotification,
+    Notification,
+    UserNotification,
+)
 from organization.models import Project, ProjectMember
 from organization.models.members import MembershipRequests
 from organization.utility import MembershipTarget, RequestStatus
@@ -252,13 +256,16 @@ class TestCleanupCommand(RejoinProjectTeamBase):
         )
         outsider = User.objects.create_user(username="out", password="pw")
         open_outsider = self._create_request(RequestStatus.PENDING, user=outsider)
+        former = User.objects.create_user(username="former", password="pw")
+        stale_approved = self._create_request(user=former)
 
         out = StringIO()
         call_command("cleanup_stale_membership_requests", "--dry-run", stdout=out)
-        self.assertEqual(MembershipRequests.objects.count(), 4)
+        self.assertEqual(MembershipRequests.objects.count(), 5)
         self.assertIn(f"request_id={pending.id} status=PENDING", out.getvalue())
         self.assertIn(f"request_id={rejected.id} status=REJECTED", out.getvalue())
-        self.assertIn("2 stale request(s) found.", out.getvalue())
+        self.assertIn(f"request_id={stale_approved.id} status=APPROVED", out.getvalue())
+        self.assertIn("3 stale request(s) found.", out.getvalue())
 
         self._run()
         remaining = set(MembershipRequests.objects.values_list("id", flat=True))
@@ -288,9 +295,10 @@ class DirectAddBase(RejoinProjectTeamBase):
             membership_request=req,
         )
         UserNotification.objects.create(user=self.admin, notification=notification)
+        EmailNotification.objects.create(user=self.admin, notification=notification)
         return req, notification
 
-    def _add_directly(self):
+    def _add_directly(self, users=None):
         self.client.force_authenticate(self.admin)
         return self.client.post(
             reverse(
@@ -299,11 +307,12 @@ class DirectAddBase(RejoinProjectTeamBase):
             {
                 "team_members": [
                     {
-                        "id": self.user.id,
+                        "id": user.id,
                         "permission_type_id": self.member_role.id,
                         "role_in_project": "",
                         "availability": self.availability.id,
                     }
+                    for user in users or [self.user]
                 ]
             },
             format="json",
@@ -334,15 +343,28 @@ class DirectAddBase(RejoinProjectTeamBase):
 
 
 class TestDirectAddClearsRequests(DirectAddBase):
+    def _open_requests_count(self):
+        self.client.force_authenticate(self.admin)
+        res = self.client.get(
+            reverse("organization:list-requesters-view", kwargs={"url_slug": "rejoin"})
+        )
+        data = res.data
+        return len(data["results"] if isinstance(data, dict) else data)
+
     def test_pending_request_cleared(self):
         req, notification = self._create_request_with_notification()
         self.assertTrue(self._has_requested_to_join())
-        self.assertEqual(self._add_directly().status_code, status.HTTP_201_CREATED)
+        self.assertEqual(self._open_requests_count(), 1)
+        with self.assertLogs("organization.utility.requests", "INFO") as logs:
+            self.assertEqual(self._add_directly().status_code, status.HTTP_201_CREATED)
+        self.assertIn(f"Deleting membership request {req.id}", logs.output[0])
         self.assertTrue(self._is_active_member())
         self.assertFalse(MembershipRequests.objects.filter(id=req.id).exists())
         self.assertFalse(Notification.objects.filter(id=notification.id).exists())
         self.assertFalse(UserNotification.objects.exists())
+        self.assertFalse(EmailNotification.objects.exists())
         self.assertFalse(self._has_requested_to_join())
+        self.assertEqual(self._open_requests_count(), 0)
 
     def test_rejected_request_cleared_and_rejoin_after_leaving(self):
         self._create_request(RequestStatus.REJECTED)
@@ -353,7 +375,7 @@ class TestDirectAddClearsRequests(DirectAddBase):
 
     def test_approved_request_cleared(self):
         self._create_request(RequestStatus.APPROVED)
-        self._add_directly()
+        self.assertEqual(self._add_directly().status_code, status.HTTP_201_CREATED)
         self.assertFalse(MembershipRequests.objects.exists())
 
     def test_reactivated_member_request_cleared(self):
@@ -403,6 +425,33 @@ class TestDirectAddClearsRequests(DirectAddBase):
             ProjectMember.objects.filter(user=self.user, project=self.project).exists()
         )
         self.assertTrue(MembershipRequests.objects.filter(user=self.user).exists())
+
+    def test_reactivation_rolls_back_if_cleanup_fails(self):
+        ProjectMember.objects.create(
+            user=self.user, project=self.project, role=self.member_role, is_active=False
+        )
+        self._create_request(RequestStatus.PENDING)
+        with mock.patch(
+            "organization.views.project_views.remove_membership_requests",
+            side_effect=Exception("boom"),
+        ):
+            with self.assertRaisesMessage(Exception, "boom"):
+                self._add_directly()
+        self.assertFalse(self._is_active_member())
+        self.assertTrue(MembershipRequests.objects.filter(user=self.user).exists())
+
+    def test_failure_keeps_earlier_people_and_stops(self):
+        second = User.objects.create_user(username="second", password="pw")
+        third = User.objects.create_user(username="third", password="pw")
+        with mock.patch(
+            "organization.views.project_views.remove_membership_requests",
+            side_effect=[0, Exception("boom")],
+        ):
+            with self.assertRaisesMessage(Exception, "boom"):
+                self._add_directly([self.user, second, third])
+        members = ProjectMember.objects.filter(project=self.project)
+        self.assertTrue(members.filter(user=self.user).exists())
+        self.assertFalse(members.filter(user__in=[second, third]).exists())
 
     def test_cleanup_noop_without_request(self):
         self.assertEqual(remove_membership_requests(self.user, self.project), 0)

@@ -87,4 +87,36 @@ describe("ManageProjectMembers save", () => {
     expect(data.errorMessage).toBeDefined();
     expect(data.message).toBeUndefined();
   });
+
+  it("ignores a second submit while the save is running", async () => {
+    let finishAdd;
+    (apiRequest as jest.Mock).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishAdd = resolve;
+        })
+    );
+    const { container } = renderPage([...members, newMember]);
+    const form = container.querySelector("form") as HTMLFormElement;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /save/i })).toBeDisabled());
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+
+    finishAdd({ data: {} });
+    await waitFor(() => expect(redirect).toHaveBeenCalledTimes(1));
+  });
+
+  it("makes no call and no redirect when validation fails, and allows saving again", async () => {
+    const alertSpy = jest.spyOn(window, "alert").mockImplementation(() => {});
+    // no creator left
+    renderPage([{ ...creator, role: memberRole }]);
+    save();
+
+    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
+    expect(apiRequest).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", { name: /save/i })).toBeEnabled());
+  });
 });

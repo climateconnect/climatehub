@@ -1,6 +1,6 @@
 import { Button, Typography } from "@mui/material";
 import { styled } from "@mui/material/styles";
-import React, { useContext, useState } from "react";
+import React, { useContext, useRef, useState } from "react";
 import ROLE_TYPES from "../../../public/data/role_types";
 import { apiRequest, redirect } from "../../../public/lib/apiOperations";
 import { appHref } from "../../../public/lib/appLink";
@@ -57,8 +57,14 @@ export default function ManageProjectMembers({
     setCurrentMembers(newValue);
     if (newUserRoleValue) setUserRole(newUserRoleValue);
   };
+  // the ref blocks a second submit in the same tick, the state disables the button
+  const submitting = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const handleSubmit = (event) => {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
+    setIsSubmitting(true);
     // add hubUrl to the redirect if it exists
     const getRedirectData = (messageKey) => {
       const data: {
@@ -77,6 +83,10 @@ export default function ManageProjectMembers({
     onSubmit()
       .then((ret) => {
         if (ret !== false) redirect("/projects/" + project.url_slug, getRedirectData("success"));
+        else {
+          submitting.current = false;
+          setIsSubmitting(false);
+        }
       })
       .catch((e) => {
         console.log(e);
@@ -207,7 +217,7 @@ export default function ManageProjectMembers({
             >
               {texts.cancel}
             </CancelButton>
-            <SaveButton variant="contained" color="primary" type="submit">
+            <SaveButton variant="contained" color="primary" type="submit" disabled={isSubmitting}>
               {texts.save}
             </SaveButton>
           </Buttons>
