@@ -2,7 +2,6 @@ import { Button, Container, Typography } from "@mui/material";
 import { styled } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/Add";
 import SearchIcon from "@mui/icons-material/Search";
-import NextCookies from "next-cookies";
 import React, { useEffect, useState, useContext } from "react";
 import Cookies from "universal-cookie";
 import { apiRequest, sendToLogin, redirect, getRedirectUrl } from "../public/lib/apiOperations";
@@ -48,7 +47,7 @@ const SearchSectionContainer = styled("div")(({ theme }) => ({
 }));
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const hubUrl = ctx?.query?.hub ?? null;
 
   if (ctx.req && !auth_token) {

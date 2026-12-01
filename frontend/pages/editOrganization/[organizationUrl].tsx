@@ -1,4 +1,3 @@
-import NextCookies from "next-cookies";
 import React, { useContext, useRef, useState } from "react";
 import getOrganizationInfoMetadata from "../../public/data/organization_info_metadata";
 import { apiRequest, sendToLogin } from "../../public/lib/apiOperations";
@@ -18,7 +17,7 @@ import { transformThemeData } from "../../src/themes/transformThemeData";
 import { SectorOptionType } from "../../src/types";
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   if (ctx.req && !auth_token) {
     const texts = getTexts({ page: "organization", locale: ctx.locale });
     const message = texts.log_in_to_edit_organization;

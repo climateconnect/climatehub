@@ -1,6 +1,5 @@
 import { Container, Typography } from "@mui/material";
 import { styled } from "@mui/material/styles";
-import Cookies from "next-cookies";
 import React, { useContext, useState } from "react";
 
 import { apiRequest } from "../public/lib/apiOperations";
@@ -97,7 +96,7 @@ const StyledFilterSearchBar = styled(FilterSearchBar)({
 });
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = Cookies(ctx);
+  const { auth_token } = ctx.req.cookies;
 
   // Fetch list of FAQ questions from the database
   const questions = await getQuestionsWithAnswers(auth_token, ctx.locale);

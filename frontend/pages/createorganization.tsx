@@ -1,6 +1,5 @@
 import { Typography } from "@mui/material";
 import { styled } from "@mui/material/styles";
-import NextCookies from "next-cookies";
 import { useRouter } from "next/router";
 import React, { useContext, useRef, useState } from "react";
 import Cookies from "universal-cookie";
@@ -41,9 +40,9 @@ const StyledAlert = styled(Alert)({
 export async function getServerSideProps(ctx: {
   locale?: any;
   query?: any;
-  req?: { headers: { cookie?: string | undefined } } | undefined;
+  req: { cookies: Partial<Record<string, string>> };
 }) {
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const hubUrl = ctx.query.hub;
   const hubThemeData = await getHubTheme(hubUrl);
   const [tagOptions, rolesOptions, allSectors] = await Promise.all([

@@ -1,4 +1,3 @@
-import NextCookies from "next-cookies";
 import React, { useContext } from "react";
 import Cookies from "universal-cookie";
 import { apiRequest } from "../../public/lib/apiOperations";
@@ -17,7 +16,7 @@ import HubsSubHeader from "../../src/components/indexPage/hubsSubHeader/HubsSubH
 import { getAllHubs } from "../../public/lib/hubOperations";
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const profileUrl = encodeURI(ctx.query.profileUrl);
   // Prevent API calls with undefined or literal route-pattern slugs
   // see https://github.com/climateconnect/climateconnect/issues/1796

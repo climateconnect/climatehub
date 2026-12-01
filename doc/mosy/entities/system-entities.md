@@ -140,6 +140,10 @@ This document defines the core system entities for Climate Connect, serving as t
   - `message`: Text
 - **Relationships**:
   - Links `User` to `Project` OR `Organization`.
+- **Notes**:
+  - At most one request per user and project.
+  - Deleting a request deletes its notifications (cascade).
+  - Lifecycle: deleted when an admin adds the user to the team directly; the approved request is deleted when the membership ends.
 
 ## 3. Community & Hubs
 

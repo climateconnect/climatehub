@@ -54,6 +54,29 @@ def remove_approved_membership_request(user, project):
     return count
 
 
+def remove_membership_requests(user, project):
+    """
+    Deletes every join request of a user for a project, whatever its status, after
+    an admin added them to the team directly. The direct add is the latest state,
+    so pending, approved and rejected requests are all obsolete. Linked notifications
+    are deleted by cascade. Returns the number of deleted requests.
+    """
+    obsolete_requests = MembershipRequests.objects.filter(
+        user=user, target_project=project
+    )
+    count = 0
+    for membership_request in list(obsolete_requests):
+        logger.info(
+            f"Deleting membership request {membership_request.id} "
+            f"(user {user.id}, project {project.id}, "
+            f"status {RequestStatus(membership_request.request_status).name}) "
+            f"after admin added the user directly"
+        )
+        membership_request.delete()
+        count += 1
+    return count
+
+
 class MembershipRequestsManager:
     """
     Manages the project/org membership requests.
