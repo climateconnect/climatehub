@@ -45,6 +45,46 @@ const DEFAULT_DISPLAY_LOCATION: DisplayLocation = {
 
 //This function has an equivalent in backend/location/utility.py -> format_location_name
 //We should consider using the same codebase for these
+/**
+ * Display name for an *area* (city, district, county, state, country) from the
+ * real LocationIQ autocomplete.
+ *
+ * Starts with exactly what the user chose (display_place). The legacy builder
+ * below can't be used: /autocomplete puts the chosen place's own name only in
+ * address.name — e.g. Erlangen comes as {name, state, country}, without a
+ * `city` key — so the legacy key order skips it and falls through to the state
+ * ("Bayern (state), Deutschland").
+ *
+ * Format: "<chosen place>, <next larger unit>, <country>", e.g.
+ * "Erlangen, Bayern, Deutschland", "Kreuzberg, Berlin, Deutschland",
+ * "Fuldabrück, Landkreis Kassel, Deutschland", "Deutschland".
+ */
+function getDisplayLocationFromAutocompleteArea(location): DisplayLocation {
+  const address = location.address ?? {};
+  const place = location.display_place || address.name || "";
+  const lastPart =
+    MAP_STATE_AS_COUNTRY_CODES.has(address.country_code?.toLowerCase()) && address.state
+      ? address.state
+      : address.country ?? "";
+  // The next larger unit, in the same order the legacy middle part used.
+  const middlePart =
+    ["town", "city", "county", "state"]
+      .map((key) => address[key])
+      .find((value) => value && value !== place && value !== lastPart) ?? "";
+  let name = buildLocationName(place, middlePart, lastPart);
+  if (Object.keys(CUSTOM_NAME_MAPPINGS).includes(name)) {
+    name = CUSTOM_NAME_MAPPINGS[name];
+  }
+  const isCountryResult = location.type === "country" || place === address.country;
+  return {
+    name: name || location.display_name || "",
+    // Same as the legacy builder: a country has no city.
+    city: isCountryResult ? "" : place,
+    state: address.state || middlePart,
+    country: address.country ?? "",
+  };
+}
+
 export function getDisplayLocationFromLocation(location): DisplayLocation {
   if (location.added_manually)
     return {
@@ -53,6 +93,7 @@ export function getDisplayLocationFromLocation(location): DisplayLocation {
       state: location.state,
       country: location.country,
     };
+  if (isAutocompleteResult(location)) return getDisplayLocationFromAutocompleteArea(location);
   if (!location.address || !location.address.country)
     return { ...DEFAULT_DISPLAY_LOCATION, name: location.display_name };
   const firstPartOrder = [
@@ -134,8 +175,43 @@ const getCityOrCountyName = (address) => {
 };
 
 const getPlaceSpecificName = (location): string => {
-  return location.address[location.class] || location.address[location.type] || "";
+  const fromAddress = location.address?.[location.class] || location.address?.[location.type];
+  if (fromAddress) return fromAddress;
+  // LocationIQ /autocomplete results don't key the place name by class
+  // ("amenity": "Café X") but put it in address.name / display_place.
+  if (isAutocompleteResult(location)) {
+    return location.display_place || location.address?.name || "";
+  }
+  return "";
 };
+
+/**
+ * True for results of the real autocomplete (LOCATIONIQ_REAL_AUTOCOMPLETE),
+ * which the backend proxy marks with `source: "autocomplete"`.
+ */
+export function isAutocompleteResult(location): boolean {
+  return location?.source === "autocomplete";
+}
+
+/**
+ * Whether an autocomplete result is a concrete place (café, school, station,
+ * beach, street address, …) rather than an area (country, city, district).
+ * Decided by the result itself, no longer by which form it was picked in.
+ * Concrete places are named and stored like the former "exact locations":
+ * venue name + street + city + country, with place_name / exact_address set.
+ */
+export function isConcretePlaceResult(location): boolean {
+  const osmClass = location?.class ?? location?.osm_class;
+  return !!osmClass && !["place", "boundary", "global"].includes(osmClass);
+}
+
+/** The name shown in the input and stored for an autocomplete result. */
+export function getAutocompleteSimpleName(location): string {
+  if (location?.added_manually) return location.simple_name ?? location.name ?? "";
+  return isConcretePlaceResult(location)
+    ? getDisplayLocationFromExactLocation(location).name
+    : getDisplayLocationFromLocation(location).name;
+}
 
 const buildStreetAddress = (location): string => {
   if (!location?.address?.road) {
@@ -156,7 +232,9 @@ export function getDisplayLocationFromExactLocation(location): DisplayLocation {
   if (Object.keys(location).length === 0) {
     return DEFAULT_DISPLAY_LOCATION;
   }
-  const isConcretePlace = isExactLocation(location);
+  const isConcretePlace = isAutocompleteResult(location)
+    ? isConcretePlaceResult(location)
+    : isExactLocation(location);
   const firstPart = isConcretePlace ? getPlaceSpecificName(location) : "";
   const middlePart = isConcretePlace ? buildStreetAddress(location) : "";
   const city = getCityOrCountyName(location.address);
@@ -260,25 +338,30 @@ const getLocationType = (location) => {
 };
 
 export function parseLocation(location, isConcretePlace = false) {
-  const displayLocation = isConcretePlace
-    ? getDisplayLocationFromExactLocation(location)
-    : getDisplayLocationFromLocation(location);
   //don't do anything if location is already parsed
   if (typeof location === "object" && alreadyParsed(location)) {
     return location;
   }
+  // Results of the real autocomplete decide this themselves (see
+  // isConcretePlaceResult); the caller's flag only applies to legacy results.
+  const concretePlace = isAutocompleteResult(location)
+    ? isConcretePlaceResult(location)
+    : isConcretePlace;
+  const displayLocation = concretePlace
+    ? getDisplayLocationFromExactLocation(location)
+    : getDisplayLocationFromLocation(location);
 
   //placeName is the name of the concrete building, e.g. "City Hall"
   let placeName: string = "";
 
-  if (isConcretePlace && (location.address[location.class] || location.address[location.type])) {
-    placeName = location.address[location.class] || location.address[location.type];
+  if (concretePlace) {
+    placeName = getPlaceSpecificName(location);
   }
 
   //For exact locations we also want the address in the format `<streetname> <number>`
   let exactAddress: string = "";
 
-  if (isConcretePlace && location.address.road) {
+  if (concretePlace && location.address?.road) {
     exactAddress =
       location.address.road +
       (location.address.house_number ? ` ${location.address.house_number}` : "");
@@ -305,7 +388,6 @@ export function parseLocation(location, isConcretePlace = false) {
     place_name: placeName,
     exact_address: exactAddress,
     additional_info: location?.additionalInfoText || location?.additionalInfo,
-    is_exact_location: isConcretePlace,
   };
 }
 
@@ -328,7 +410,6 @@ const props = [
   "place_name",
   "exact_address",
   "additional_info",
-  "is_exact_location",
 ];
 const alreadyParsed = (location) => {
   for (const prop of props) {
@@ -357,6 +438,17 @@ export function getLocationFields({
   values,
   locationKey,
   texts,
+  // How a hub affects the search, see LocationSearchBar's `locationContext`.
+  // Defaults to "personal" (no hub restriction, no info text).
+  locationContext = "personal",
+}: {
+  locationInputRef: any;
+  locationOptionsOpen: any;
+  handleSetLocationOptionsOpen: any;
+  values: any;
+  locationKey: any;
+  texts: any;
+  locationContext?: "filter" | "entity" | "personal";
 }) {
   return [
     {
@@ -368,6 +460,7 @@ export function getLocationFields({
       ref: locationInputRef,
       locationOptionsOpen: locationOptionsOpen,
       handleSetLocationOptionsOpen: handleSetLocationOptionsOpen,
+      locationContext: locationContext,
     },
   ];
 }

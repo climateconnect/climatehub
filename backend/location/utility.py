@@ -361,57 +361,8 @@ def get_location(location_object):
     for attr in optional_attribute_names:
         location_object[attr] = location_object.get(attr, "")
 
-    # Autocomplete responses ship geometry types without coordinates (see
-    # location.providers.strip_geometry) — this is the one place that needs the
-    # real thing, and only when creating a Location we've never seen before.
-    if _geometry_was_stripped(location_object):
-        geojson = _fetch_geometry_from_provider(
-            location_object.get("osm_id"), location_object.get("osm_type")
-        )
-        if geojson:
-            location_object["geojson"] = geojson
-            location_object["type"] = geojson["type"]
-            location_object["coordinates"] = geojson["coordinates"]
-        else:
-            # Couldn't resolve the polygon; degrade to a point at lat/lon
-            # rather than failing the user's save.
-            logger.warning(
-                "Falling back to point geometry for osm_id=%s (%s) — polygon "
-                "lookup failed",
-                location_object.get("osm_id"),
-                location_object.get("name"),
-            )
-            location_object["type"] = "Point"
-            location_object["geojson"] = {
-                "type": "Point",
-                "coordinates": [
-                    float(location_object["lon"]),
-                    float(location_object["lat"]),
-                ],
-            }
-
-    centre_point = None
-    multipolygon = None
-    if location_object["type"] == "Point":
-        point = GEOSGeometry(json.dumps(location_object["geojson"]))
-        coords = list(point)
-        centre_point = Point(coords[1], coords[0])
-
-    elif location_object["type"] == "LineString":
-        centre_point = Point(
-            float(location_object["lat"]), float(location_object["lon"])
-        )
-
-    elif (
-        location_object["type"] == "Polygon"
-        or location_object["type"] == "MultiPolygon"
-    ):
-        multipolygon = get_multipolygon_from_geojson(location_object["geojson"])
-        centre_point = Point(
-            float(location_object["lat"]), float(location_object["lon"])
-        )
-    else:
-        raise Exception("Unsupported location type")
+    resolve_location_geometry(location_object)
+    centre_point, multipolygon = build_location_geometry(location_object)
 
     loc = Location.objects.create(
         osm_id=location_object.get("osm_id"),
@@ -434,6 +385,79 @@ def get_location(location_object):
     )
 
     return loc
+
+
+def resolve_location_geometry(location_object):
+    """
+    Make sure `location_object` carries a complete geometry, mutating it the
+    way get_location() always has.
+
+    Autocomplete responses ship geometry without coordinates: a type with
+    coordinates=None from location.providers.strip_geometry, or type=None too
+    for /autocomplete ways and relations ("not resolved yet", see
+    location.providers._geometry_marker). This fetches the real thing from
+    /lookup, and degrades to a point at lat/lon if that fails, rather than
+    failing the user's save.
+    """
+    if not _geometry_was_stripped(location_object):
+        return
+    geojson = _fetch_geometry_from_provider(
+        location_object.get("osm_id"), location_object.get("osm_type")
+    )
+    if geojson:
+        location_object["geojson"] = geojson
+        location_object["type"] = geojson["type"]
+        location_object["coordinates"] = geojson["coordinates"]
+    else:
+        logger.warning(
+            "Falling back to point geometry for osm_id=%s (%s) — polygon "
+            "lookup failed",
+            location_object.get("osm_id"),
+            location_object.get("name"),
+        )
+        location_object["type"] = "Point"
+        location_object["geojson"] = {
+            "type": "Point",
+            "coordinates": [
+                float(location_object["lon"]),
+                float(location_object["lat"]),
+            ],
+        }
+
+
+def build_location_geometry(location_object):
+    """
+    Return (centre_point, multipolygon) exactly as get_location() stores them
+    for a resolved `location_object` (see resolve_location_geometry).
+
+    Note the stored axis order: points are Point(lat, lon) and polygons go
+    through get_multipolygon_from_geojson, which swaps to (lat, lon) as well.
+    Anything comparing geometry with stored Locations (hub coverage) must be
+    built here so it uses the same order.
+    """
+    centre_point = None
+    multipolygon = None
+    if location_object["type"] == "Point":
+        point = GEOSGeometry(json.dumps(location_object["geojson"]))
+        coords = list(point)
+        centre_point = Point(coords[1], coords[0])
+
+    elif location_object["type"] == "LineString":
+        centre_point = Point(
+            float(location_object["lat"]), float(location_object["lon"])
+        )
+
+    elif (
+        location_object["type"] == "Polygon"
+        or location_object["type"] == "MultiPolygon"
+    ):
+        multipolygon = get_multipolygon_from_geojson(location_object["geojson"])
+        centre_point = Point(
+            float(location_object["lat"]), float(location_object["lon"])
+        )
+    else:
+        raise Exception("Unsupported location type")
+    return centre_point, multipolygon
 
 
 def get_multipolygon_from_geojson(geojson):

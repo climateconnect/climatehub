@@ -29,4 +29,9 @@ urlpatterns = [
         hub_views.LinkedHubsAPIView.as_view(),
         name="hub-annotations-api-view",
     ),
+    path(
+        "hubs/<str:url_slug>/location_coverage/",
+        hub_views.HubLocationCoverageAPIView.as_view(),
+        name="hub-location-coverage",
+    ),
 ]

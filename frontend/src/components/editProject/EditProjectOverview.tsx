@@ -439,6 +439,7 @@ const InputLocation = ({
         locationOptionsOpen={locationOptionsOpen}
         handleSetLocationOptionsOpen={handleSetLocationOptionsOpen}
         onChangeLocation={handleChangeLocation}
+        coverageEntity={project.url_slug ? { type: "project", slug: project.url_slug } : undefined}
       />
     </div>
   );

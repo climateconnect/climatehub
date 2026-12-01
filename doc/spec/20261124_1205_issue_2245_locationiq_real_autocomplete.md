@@ -1,6 +1,6 @@
 # Location search: switch to the real LocationIQ Autocomplete API
 
-**Status**: READY FOR IMPLEMENTATION (pending go)
+**Status**: IMPLEMENTED (pending review and staging QA)
 **Type**: Full-stack, behavior change behind a feature toggle
 **Date created**: 2026-11-24
 **Issue**: #2245 (also supersedes #1869 "Villages near Kassel not found" and #1493 "Location search aggregates distant locations")
@@ -116,6 +116,10 @@ Parameters that `/search` used but `/autocomplete` doesn't support are **removed
 
 For a café in a village, `normalizecity=1` likewise gives `city` = the village, so the exact-place name becomes "Café X, Fuldabrück, Germany". Today it would also be the village.
 
+**Resolved (2026-11-30):** autocomplete areas are now named by their own builder, `getDisplayLocationFromAutocompleteArea`: "<chosen place>, <next larger unit>, <country>", for example "Erlangen, Bayern, Deutschland" or "Fuldabrück, Landkreis Kassel, Deutschland". It was needed because `/autocomplete` puts a place's own name only in `address.name` (Erlangen comes as `{name, state, country}`), so the legacy builder showed "Bayern (state), Deutschland" after picking Erlangen. The original finding is kept below for reference.
+
+~~**Finding from implementation (input for Open Question 5):**~~ with `normalizecity=1` the *area* name loses its middle part. `getDisplayLocationFromLocation` picks the middle part from `town`/`city`/`county`/`state` in that order, and once the village sits in `city` that is the village itself, which is dropped as a duplicate. So "Fuldabrück" is stored as "Fuldabrück, Germany" rather than "Fuldabrück, Landkreis Kassel, Germany", and two Herbolzheims would both be stored as "Herbolzheim, Germany". Selection is still unambiguous (two-line options, object-keyed), but the stored and displayed name of the entity is less specific. To be decided with the name-quality check.
+
 **Decision:** always send `normalizecity=1`. It keeps `Location.city`/`name` consistent with existing rows. Our name builders already put the village first, so it doesn't change what "city" means in our data. Checking the resulting name quality against existing rows is tracked separately (Open Questions §5, tested later).
 
 Side effect to accept: `normalizecity` can also fold `city_district`/`quarter`/`neighbourhood` into `city` for results inside unincorporated areas. The builders already prefer `city_district`/`suburb` when present, so this only affects results that have neither.
@@ -143,7 +147,7 @@ tag=!natural:peak,!natural:volcano,!natural:hill,!natural:ridge,!natural:saddle,
 | Excluded | Examples | Why |
 |---|---|---|
 | `natural:` peak, volcano, hill, ridge, saddle, mountain_range, valley, cliff, rock, stone, glacier | Zugspitze, Feldberg, Kaiserstuhl ridge, Loreley rock | Mountains and terrain: explicitly not wanted |
-| `natural:` water, bay, strait, cape, spring | Bodensee, Kieler Förde, Rheinquelle | Water bodies, the "lake" counterpart of rivers |
+| `natural:` water, bay, strait, cape, spring, and `water:*` | Bodensee, Kieler Förde, Rheinquelle | Water bodies, the "lake" counterpart of rivers. `water:*` added after checking live: LocationIQ returns the Bodensee as `water:lake`, not `natural:water` |
 | `natural:` wood, scrub, wetland, tree | Schwarzwald forest areas, named single trees | Vegetation, not a place to meet |
 
 **`natural:beach` is kept** (for example "Strandbad Wannsee", "Timmendorfer Strand"). So is any other `natural:*` type that isn't listed above (for example `natural:sand`, `natural:heath`). That's why `natural` is excluded type by type rather than with `natural:*`.
@@ -234,11 +238,13 @@ Creating or editing a project, event, idea or organization from inside a locatio
 1. `loc.country == hub_locations.first().country`, **and**
 2. the location *is* one of the hub's locations, **or** its `centre_point` is covered by the union of the hub polygons, **or** its `multi_polygon` is covered by that union.
 
-So a district partly outside the hub, a whole county around the hub city, a country ("Deutschland") and "Global" are all **outside**. The check has to be done by the backend with this same predicate. A frontend point-in-polygon test on lat/lon would disagree for areas (a county's centre can lie in the city, but the county isn't *covered*).
+So a district partly outside the hub, a county *centred outside* the hub, another country and "Global" are **outside**. **A larger area whose stored centre point lies inside the hub counts as inside**, even if its polygon reaches beyond the hub: the lists accept the centre point *or* the polygon being covered. (Found while implementing: for example a county centred in the hub city is listed on the hub page, so the info text correctly doesn't show for it.) Country names are compared in English: `get_location()` stores `COUNTRY_NAME_TO_ENGLISH[country]`, so "Deutschland" and "Germany" match. The check has to be done by the backend with this same predicate; a frontend point-in-polygon test would disagree for areas.
 
 **Backend: new endpoint `POST /api/hubs/{url_slug}/location_coverage/`**
 - Auth: `IsAuthenticated` (only logged-in users create or edit). Throttle: per user, for example `30/min`.
-- Body: the selected location as `parseLocation` sends it to the save endpoints (`osm_id`, `osm_type`, `osm_class`, `osm_class_type`, `lat`, `lon`, `country`, `geojson` incl. the unresolved marker from §5, `type`).
+- Body, one of:
+  - the selected location as `parseLocation` sends it to the save endpoints (`osm_id`, `osm_type`, `osm_class`, `osm_class_type`, `lat`, `lon`, `country`, `geojson` incl. the unresolved marker from §5, `type`);
+  - `{"entity_type": "project" | "organization", "entity_slug": "<url_slug>"}` for the location shown when an **edit page loads**. Found while implementing: the edit APIs (`EditProjectSerializer.loc`, `EditOrganizationSerializer.location`) return only the location's *name*, so the frontend can't send the saved location itself. The backend reads the entity's stored `Location` instead (`saved_location_hub_coverage`). `covered` is `null` for an entity without a location; unknown entities are `404`.
 - Response `200`: `{"applies": bool, "covered": bool | null}`.
   - `applies: false` when the hub (and its parent) aren't location hubs. The frontend then shows nothing.
   - `covered`: the predicate above.
@@ -387,7 +393,7 @@ The legacy client-side filtering, the `enableExactLocation` prop and `getDisplay
 - [ ] **AC-9c**: `Wannsee` / `Timmendorfer Strand` suggest the beach. `Bodensee` doesn't suggest the lake.
 - [ ] **AC-10**: A street address with a house number (for example `Unter den Linden 1, Berlin`) can be found and selected.
 - [ ] **AC-11**: Postcode areas (for example `79336`) are suggested and can be selected, in filters and forms.
-- [ ] **AC-11a**: Train stations (`Kassel Hbf`), airports (`Flughafen Frankfurt`) and towers (`Fernsehturm Berlin`) **are** suggested.
+- [ ] **AC-11a**: Train stations (`Kassel Hauptbahnhof`; the abbreviation "Kassel Hbf" isn't matched by LocationIQ), airports (`Flughafen Frankfurt`) and towers (`Fernsehturm Berlin`) **are** suggested.
 
 ### Hubs (§3)
 - [ ] **AC-12**: In a location hub's **filter** (`locationContext="filter"`), the request carries `hub=<slug>`, and the backend sends `viewbox` (from the hub's polygon extent) + `bounded=1` upstream.
@@ -402,7 +408,7 @@ The legacy client-side filtering, the `enableExactLocation` prop and `getDisplay
 - [ ] **AC-16c**: Same on `/createorganization?hub=erlangen`, `/editProject/…?hub=erlangen` and `/editOrganization/…?hub=erlangen`.
 - [ ] **AC-16d**: On an edit page whose **saved** location is outside the hub, the info text shows right after page load, without the user touching the field.
 - [ ] **AC-16e**: Selecting a location inside the hub (for example "Erlangen", "Schlossplatz Erlangen", a café in Erlangen) shows no info text. Changing from an outside location to an inside one removes it. Clearing the field removes it.
-- [ ] **AC-16f**: "Outside" matches the hub page exactly. For each QA location, the info text shows **iff** the saved entity is then missing from the hub's project/event list (or organization list). This includes the county around the hub city, "Deutschland" and "Global" (all outside).
+- [ ] **AC-16f**: "Outside" matches the hub page exactly. For each QA location, the info text shows **iff** the saved entity is then missing from the hub's project/event list (or organization list). This includes a county centred in the hub (inside), a county overlapping the hub but centred outside it (outside), and "Global" (outside).
 - [ ] **AC-16g**: No info text: while the check is pending, if the check fails, outside hubs, in custom/sector hubs, in the Perth hub, in hub filters, in signup or edit profile.
 - [ ] **AC-16h**: The info text is shown in the user's selected language (en/de), including the hub name, and switches when the language is switched.
 - [ ] **AC-16k**: The info text is led by a small "!" icon (`ErrorOutline`) in the same color as the text (not orange or red), aligned with the first line. The icon is `aria-hidden`.
@@ -573,3 +579,6 @@ The AC-1, 2, 4, 6, 8, 9, 10, 13 queries, in both `/de` and `/en`, on: browse fil
 - 2026-11-30: Info text: shown in the user's selected language (hub name localized too), reworded and entity-neutral, formatted like the field helper texts (`FormHelperText`, as in `AddSummarySection`) instead of an Alert. Decision 14.
 - 2026-11-30: Info text gets a small "!" icon (`ErrorOutline`, helper-text color) as a very light warning, and is explicitly limited to create/edit forms, never on view pages (AC-16k, AC-16l, decision 15). Added the organization-creation location field in `Form.tsx` / `EnterBasicOrganizationInfo` to the file list.
 - 2026-11-30: Removed the outdated Perth background (options A/B/C and the reasoning based on the old §3) from Open Questions §2. Only the decision remains.
+- 2026-11-30: Implemented. Findings folded in: an area centred inside the hub counts as inside (§3.3, AC-16f); edit pages check coverage via an entity reference because the edit APIs only return location names (§3.3); area names lose their middle part with `normalizecity=1` (§1.1, input for Open Question 5).
+- 2026-11-30: Checked against live LocationIQ /autocomplete (13 queries). The combined `tag` exclusion syntax is accepted. Peaks and rivers are excluded. Stations, airports, the Fernsehturm and postcodes are kept. "Pots" ranks Potsdam first. Lakes come back as `water:lake`, so `water:*` was added to the exclusion list. "Kassel Hbf" isn't matched (use "Kassel Hauptbahnhof").
+- 2026-11-30: Fixed: picking "Erlangen" showed "Bayern (state), Deutschland". Area names now start with the chosen place (§1.1).

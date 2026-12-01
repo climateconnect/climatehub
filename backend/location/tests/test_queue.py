@@ -232,6 +232,18 @@ def _set_locationiq_toggle(active):
     cache.clear()
 
 
+def _set_real_autocomplete_toggle(active):
+    """
+    Put the LOCATIONIQ_REAL_AUTOCOMPLETE toggle into a known state (see
+    _set_locationiq_toggle for why tests mustn't rely on the migration row).
+    """
+    FeatureToggle.objects.update_or_create(
+        name="LOCATIONIQ_REAL_AUTOCOMPLETE",
+        defaults={"development_is_active": active},
+    )
+    cache.clear()
+
+
 class TestTryLocationiq(TestCase):
     def setUp(self):
         # _try_locationiq consults the LOCATIONIQ_AUTOCOMPLETE toggle.
@@ -766,9 +778,16 @@ class TestFetchAutocompleteTask(TestCase):
 
 
 class TestLocationAutocompleteView(TestCase):
+    """
+    The proxy's queue/cache contract in MODE_SEARCH (/v1/search), the behavior
+    live before LOCATIONIQ_REAL_AUTOCOMPLETE. MODE_AUTOCOMPLETE is covered in
+    test_real_autocomplete.py.
+    """
+
     def setUp(self):
         self.client = APIClient()
         self.url = reverse("location:location-autocomplete")
+        _set_real_autocomplete_toggle(False)
         cache.clear()
 
     @override_settings(RATELIMIT_ENABLE=False)

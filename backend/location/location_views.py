@@ -28,7 +28,15 @@ from location.models import (
 from location.models import (
     Location as LocationModel,
 )
-from location.providers import fetch_results, strip_geometry
+from location.hub_area import get_hub_viewbox
+from location.providers import (
+    MODE_AUTOCOMPLETE,
+    MODE_SEARCH,
+    autocomplete_language,
+    fetch_results,
+    resolve_mode,
+    strip_geometry,
+)
 from location.queue import (
     LOCATIONIQ_PENDING_JOBS_KEY,
     LOCATIONIQ_RECLAIM_KEY_PREFIX,
@@ -235,7 +243,17 @@ class LocationAutocompleteView(APIView):
 
     permission_classes = [AllowAny]
 
-    def _fetch_inline(self, redis_conn, key, job_id, q, countrycodes, accept_language):
+    def _fetch_inline(
+        self,
+        redis_conn,
+        key,
+        job_id,
+        q,
+        countrycodes,
+        accept_language,
+        mode=MODE_SEARCH,
+        viewbox="",
+    ):
         """
         Do the upstream fetch in the request itself and write the terminal
         state, exactly as the Celery task would have. Used when no task is
@@ -247,7 +265,9 @@ class LocationAutocompleteView(APIView):
         # sentinel fetches a second time for a query whose first claim was
         # already counted, and both calls are real — the count should say two.
         record_cache_miss(redis_conn)
-        results, provider = fetch_results(q, countrycodes, accept_language)
+        results, provider = fetch_results(
+            q, countrycodes, accept_language, mode=mode, viewbox=viewbox
+        )
         # delivered=True: unlike the Celery path, this request returns the
         # result itself, so there is no later poll to consume the marker.
         store_result(redis_conn, key, job_id, results, provider, delivered=True)
@@ -288,7 +308,17 @@ class LocationAutocompleteView(APIView):
         return Response(results, status=status.HTTP_200_OK)
 
     def _reclaim_if_abandoned(
-        self, redis_conn, key, normalized_q, sentinel, now, q, countrycodes, language
+        self,
+        redis_conn,
+        key,
+        normalized_q,
+        sentinel,
+        now,
+        q,
+        countrycodes,
+        language,
+        mode=MODE_SEARCH,
+        viewbox="",
     ):
         """
         Take over a pending sentinel that no task is going to resolve.
@@ -330,7 +360,14 @@ class LocationAutocompleteView(APIView):
         # A fresh job_id: if the original task ever does run, its
         # compare-before-write sees a different id and won't clobber this.
         return self._fetch_inline(
-            redis_conn, key, uuid.uuid4().hex, q, countrycodes, language
+            redis_conn,
+            key,
+            uuid.uuid4().hex,
+            q,
+            countrycodes,
+            language,
+            mode=mode,
+            viewbox=viewbox,
         )
 
     def get(self, request):
@@ -353,8 +390,24 @@ class LocationAutocompleteView(APIView):
         countrycodes = request.query_params.get("countrycodes", "")
         accept_language = request.META.get("HTTP_ACCEPT_LANGUAGE", "en-US,en;q=0.9")
 
+        # Resolved once here and handed to the task, never re-read later — see
+        # location.providers.MODE_*.
+        mode = resolve_mode()
+        viewbox = ""
+        if mode == MODE_AUTOCOMPLETE:
+            # The page language, sent explicitly by the frontend, wins over the
+            # browser header; /autocomplete takes a single de/en code.
+            accept_language = autocomplete_language(
+                request.query_params.get("accept-language") or accept_language
+            )
+            # Only hub *filters* send `hub` (spec §3.1); create/edit forms
+            # don't, so their search is never restricted to the hub area.
+            viewbox = get_hub_viewbox(request.query_params.get("hub", ""))
+
         redis_conn = get_redis_conn()
-        normalized_q = normalize_query(q, countrycodes, accept_language)
+        normalized_q = normalize_query(
+            q, countrycodes, accept_language, mode=mode, viewbox=viewbox
+        )
         key = lookup_key(normalized_q)
         now = time.time()
 
@@ -381,6 +434,8 @@ class LocationAutocompleteView(APIView):
                     q,
                     countrycodes,
                     accept_language,
+                    mode=mode,
+                    viewbox=viewbox,
                 )
                 if reclaimed is not None:
                     return reclaimed
@@ -424,7 +479,8 @@ class LocationAutocompleteView(APIView):
         redis_conn.zadd(LOCATIONIQ_PENDING_JOBS_KEY, {key: now})
         try:
             fetch_autocomplete.apply_async(
-                args=[key, job_id, q, countrycodes, accept_language]
+                args=[key, job_id, q, countrycodes, accept_language],
+                kwargs={"mode": mode, "viewbox": viewbox},
             )
         except Exception:
             logger.exception(
@@ -434,7 +490,14 @@ class LocationAutocompleteView(APIView):
             # _fetch_inline counts its own miss — don't count one here too, the
             # broker-down path still only spends a single upstream call.
             return self._fetch_inline(
-                redis_conn, key, job_id, q, countrycodes, accept_language
+                redis_conn,
+                key,
+                job_id,
+                q,
+                countrycodes,
+                accept_language,
+                mode=mode,
+                viewbox=viewbox,
             )
 
         # The task is queued, so an upstream call is going to happen. Counted

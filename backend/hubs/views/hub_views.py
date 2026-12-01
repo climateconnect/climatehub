@@ -9,7 +9,15 @@ from hubs.serializers.hub import (
 )
 from hubs.models.hub import Hub, HubSupporter
 from rest_framework.views import APIView
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.throttling import UserRateThrottle
+
+from location.hub_area import (
+    is_global_location,
+    location_hub_coverage,
+    saved_location_hub_coverage,
+)
+from organization.models import Organization, Project
 from rest_framework.response import Response
 from rest_framework import status
 
@@ -170,3 +178,109 @@ class HubThemeAPIView(APIView):
 
         serializer = HubThemeSerializer(hub_theme)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class HubLocationCoverageThrottle(UserRateThrottle):
+    # Called once per location selection in a create/edit form, plus once when
+    # an edit form loads — far below this for a human.
+    rate = "30/min"
+
+
+class HubLocationCoverageAPIView(APIView):
+    """
+    POST /api/hubs/<url_slug>/location_coverage/
+
+    Whether an entity (project, event, idea, organization) with the posted
+    location would be listed on this hub's pages. Drives the "outside the hub"
+    info text in create/edit forms. Uses the hub lists' own predicate (see
+    location.hub_area) and never creates a Location row.
+
+    Body, one of:
+    - the location as the frontend's parseLocation() sends it to the save
+      endpoints (osm_id, osm_type, osm_class, lat, lon, country, geojson, type),
+      for a location the user just selected;
+    - {"entity_type": "project" | "organization", "entity_slug": "<url_slug>"},
+      for the saved location shown when an edit page loads (the edit APIs only
+      return the location's name). covered is null if the entity has no location.
+
+    200: {"applies": bool, "covered": bool | null}
+         applies=false when neither the hub nor its parent is a location hub.
+    400: body without coordinates or OSM key, or geometry that can't be built.
+    404: unknown hub, or unknown entity.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [HubLocationCoverageThrottle]
+
+    def post(self, request, url_slug):
+        hub = (
+            Hub.objects.select_related("parent_hub")
+            .filter(url_slug=str(url_slug))
+            .first()
+        )
+        if hub is None:
+            return Response(
+                {"message": "Hub not found: {}".format(url_slug)},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        location_object = request.data
+        if not isinstance(location_object, dict):
+            return Response(
+                {"message": "Expected a location object."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if "entity_type" in location_object:
+            return self._saved_entity_coverage(hub, location_object)
+        if not is_global_location(location_object) and not (
+            location_object.get("osm_id") not in (None, "")
+            and location_object.get("lat") not in (None, "")
+            and location_object.get("lon") not in (None, "")
+        ):
+            return Response(
+                {"message": "osm_id, lat and lon are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            applies, covered = location_hub_coverage(hub, dict(location_object))
+        except (KeyError, TypeError, ValueError) as exc:
+            return Response(
+                {"message": "Invalid location: {}".format(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            {"applies": applies, "covered": covered}, status=status.HTTP_200_OK
+        )
+
+    def _saved_entity_coverage(self, hub, data):
+        entity_type = data.get("entity_type")
+        entity_slug = str(data.get("entity_slug") or "")
+        if entity_type == "project":
+            entity = (
+                Project.objects.select_related("loc")
+                .filter(url_slug=entity_slug)
+                .first()
+            )
+            location = entity.loc if entity else None
+        elif entity_type == "organization":
+            entity = (
+                Organization.objects.select_related("location")
+                .filter(url_slug=entity_slug)
+                .first()
+            )
+            location = entity.location if entity else None
+        else:
+            return Response(
+                {"message": "entity_type must be 'project' or 'organization'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if entity is None:
+            return Response(
+                {"message": "Not found: {} {}".format(entity_type, entity_slug)},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        applies, covered = saved_location_hub_coverage(hub, location)
+        return Response(
+            {"applies": applies, "covered": covered}, status=status.HTTP_200_OK
+        )

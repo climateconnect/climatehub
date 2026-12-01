@@ -12,7 +12,7 @@ from django.utils import timezone as tz
 
 from climateconnect_api.models.language import Language
 from location.cache import store_result
-from location.providers import fetch_results
+from location.providers import MODE_SEARCH, fetch_results
 from location.queue import LOCATIONIQ_PENDING_JOBS_KEY, get_redis_conn
 from location.utility import format_location_name
 
@@ -43,7 +43,9 @@ def log_autocomplete_request(provider="nominatim") -> None:
 
 
 @shared_task(rate_limit=settings.LOCATIONIQ_MAX_RATE)
-def fetch_autocomplete(key, job_id, q, countrycodes, accept_language):
+def fetch_autocomplete(
+    key, job_id, q, countrycodes, accept_language, mode=MODE_SEARCH, viewbox=""
+):
     """
     Fetch LocationIQ (with Nominatim fallback) results for one autocomplete
     lookup and write them back into the shared Redis rendezvous key that
@@ -54,10 +56,16 @@ def fetch_autocomplete(key, job_id, q, countrycodes, accept_language):
     No retries: fetch_results already exhausts both providers internally,
     so a Celery-level retry would just repeat that same double-provider
     attempt at extra quota cost for no benefit on a time-sensitive request.
+
+    `mode` and `viewbox` are resolved by the view and passed in, never re-read
+    here (see location.providers.MODE_*). Their defaults keep messages queued
+    by the previous code version (five positional args) working across a deploy.
     """
     redis_conn = get_redis_conn()
     try:
-        results, provider = fetch_results(q, countrycodes, accept_language)
+        results, provider = fetch_results(
+            q, countrycodes, accept_language, mode=mode, viewbox=viewbox
+        )
     except Exception:
         logger.exception("fetch_autocomplete failed unexpectedly for %r", q)
         results, provider = None, None
