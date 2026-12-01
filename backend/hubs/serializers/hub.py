@@ -57,6 +57,7 @@ class HubSerializer(serializers.ModelSerializer):
             "landing_page_component",
             "parent_hub",
             "children",
+            "importance",
         )
 
     def get_stats(self, obj):

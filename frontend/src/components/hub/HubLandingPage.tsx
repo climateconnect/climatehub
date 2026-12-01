@@ -45,6 +45,7 @@ const HubLandingPage: FC<HubLandingPageProps> = ({ hubData, hubUrl, EnComponent,
       isLandingPage={true}
       headerBackground={theme.palette.primary.main}
       showDonationGoal={true}
+      noIndex={hubData.importance === 0}
     >
       {locale === "en" ? <EnComponent /> : <DeComponent />}
     </DevlinkPage>

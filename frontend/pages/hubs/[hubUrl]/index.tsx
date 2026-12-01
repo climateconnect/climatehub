@@ -99,6 +99,7 @@ const LandingPage: FC<LandingPageProps> = ({ hubData, hubUrl }) => {
       isLandingPage={true}
       headerBackground={theme.palette.primary.main}
       showDonationGoal={true}
+      noIndex={hubData.importance === 0}
     >
       <NotFoundPage link={`/hubs/${hubUrl}/browse`} />
     </DevlinkPage>
