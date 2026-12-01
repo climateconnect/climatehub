@@ -6,7 +6,7 @@ import { apiRequest } from "../../../../public/lib/apiOperations";
 import { getFeatureTogglesFromRequest } from "../../../../src/hooks/featureToggles";
 import HubPageLayout from "../../../../src/components/hub/HubPageLayout";
 import EventCalendarContent from "../../../../src/components/eventCalendar/EventCalendarContent";
-import { getHubData, getLinkedHubsData } from "../../../../public/lib/getHubData";
+import { getHubDataResult, getLinkedHubsData } from "../../../../public/lib/getHubData";
 import getHubTheme from "../../../../src/themes/fetchHubTheme";
 import {
   getInitialEventLocationFilter,
@@ -44,24 +44,22 @@ export async function getHubEventsServerSideProps(ctx: GetServerSidePropsContext
   const locale = ctx.locale ?? "en";
   const token = ctx.req.cookies.auth_token;
 
-  const hubs = await getAllHubs(locale);
-  const hubExists = hubs.some((h: any) => h.url_slug === parentHubUrl || h.url_slug === hubSlug);
-  if (!hubExists) {
+  // Look the hub up directly: the hub list only has visible top-level hubs,
+  // so hidden hubs (importance 0) would 404 here although their other pages work.
+  const { hubData, notFound } = await getHubDataResult(hubSlug, locale as any);
+  if (notFound) {
     return { notFound: true };
   }
 
-  const sectorOptions = await getSectorOptions(locale);
-
-  const [hubData, hubThemeData, linkedHubs] = await Promise.all([
-    getHubData(hubSlug, locale),
+  const [hubs, sectorOptions, hubThemeData, linkedHubs] = await Promise.all([
+    getAllHubs(locale),
+    getSectorOptions(locale),
     getHubTheme(parentHubUrl),
     getLinkedHubsData(hubSlug),
   ]);
 
-  const showLocationFilter = shouldShowEventLocationFilter(
-    hubData,
-    subHub ? hubs?.find((h: any) => h.url_slug === parentHubUrl) : undefined
-  );
+  // a sub-hub's hubData includes its parent hub, including hub_type
+  const showLocationFilter = shouldShowEventLocationFilter(hubData);
   // Location params in the URL are ignored when the filter is hidden.
   const { initialLocation, initialRadius, locationParams } = showLocationFilter
     ? await getInitialEventLocationFilter(ctx.query, locale as any)
