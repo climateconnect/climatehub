@@ -12,6 +12,7 @@ from organization.utility.email import (
 from climateconnect_api.models import UserProfile
 from climateconnect_api.models.notification import (
     Notification,
+    UserNotification,
 )
 from climateconnect_api.utility.notification import (
     create_user_notification,
@@ -167,6 +168,19 @@ def create_project_join_request_notification(
         )
 
     return
+
+
+def clear_project_join_request_notifications(request_id):
+    """
+    Removes the "wants to join your project" notifications of all admins for a
+    join request, read or unread. Called once the request has been decided.
+    Returns the number of deleted rows.
+    """
+    deleted, _ = UserNotification.objects.filter(
+        notification__notification_type=Notification.JOIN_PROJECT_REQUEST,
+        notification__membership_request_id=request_id,
+    ).delete()
+    return deleted
 
 
 def create_project_join_request_approval_notification(request_id):

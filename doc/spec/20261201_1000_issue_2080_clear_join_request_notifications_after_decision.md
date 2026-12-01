@@ -127,11 +127,11 @@ None. Resolved 2026-12-01: notifications are deleted (not marked read); the one-
 ## Task Log
 
 - [x] Confirm Decisions 1 and 2 with the maintainer
-- [ ] Add helper in `organization/utility/notification.py` that deletes the admins' `JOIN_PROJECT_REQUEST` user notifications for a request
-- [ ] Call it from `ManageJoinProjectView.post` inside a `transaction.atomic` block, for approve and reject
-- [ ] New separate clean-up command for existing data (`--dry-run`)
-- [ ] Backend tests (AC-1 to AC-8)
-- [ ] Update `doc/mosy/flows/project-join-request-flow.md`
+- [x] Add helper in `organization/utility/notification.py` that deletes the admins' `JOIN_PROJECT_REQUEST` user notifications for a request
+- [x] Call it from `ManageJoinProjectView.post` inside a `transaction.atomic` block, for approve and reject
+- [x] New separate clean-up command for existing data (`--dry-run`)
+- [x] Backend tests (AC-1 to AC-8)
+- [x] Update `doc/mosy/flows/project-join-request-flow.md`
 
 ---
 
