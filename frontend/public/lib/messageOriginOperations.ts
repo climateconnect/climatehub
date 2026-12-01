@@ -24,7 +24,7 @@ export type MembershipRequestOriginContext = {
   type: "membership_request";
   project_name: string;
   project_url_slug: string;
-  request_status: number;
+  request_status: "pending" | "approved" | "rejected";
 };
 
 export type OriginContext =

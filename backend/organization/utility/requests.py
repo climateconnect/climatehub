@@ -263,7 +263,9 @@ def start_response_chat(membership_request_id, acting_user):
         project = membership_request.target_project
         admins = (
             ProjectMember.objects.filter(
-                project=project, role__role_type__in=ADMIN_ROLE_TYPES
+                project=project,
+                is_active=True,
+                role__role_type__in=ADMIN_ROLE_TYPES,
             )
             .exclude(user=acting_user)
             .values_list("user_id", flat=True)

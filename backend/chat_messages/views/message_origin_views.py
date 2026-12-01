@@ -13,6 +13,7 @@ from organization.models import (
 )
 from organization.models.event_registration import EventRegistration
 from organization.models.members import MembershipRequests
+from organization.utility import RequestStatus
 
 
 class EventRegistrationOriginView(APIView):
@@ -179,6 +180,7 @@ class MembershipRequestOriginView(APIView):
         if membership_request.target_project_id:
             is_admin = ProjectMember.objects.filter(
                 user=request.user,
+                is_active=True,
                 role__role_type__in=[Role.ALL_TYPE, Role.READ_WRITE_TYPE],
                 project=membership_request.target_project,
             ).exists()
@@ -202,7 +204,9 @@ class MembershipRequestOriginView(APIView):
             {
                 "project_name": project.name if project else None,
                 "project_url_slug": project.url_slug if project else None,
-                "request_status": membership_request.request_status,
+                "request_status": RequestStatus(
+                    membership_request.request_status
+                ).name.lower(),
             },
             status=status.HTTP_200_OK,
         )

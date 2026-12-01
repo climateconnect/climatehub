@@ -181,8 +181,30 @@ class TestJoinRequestResponseChat(APITestCase):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.data["project_url_slug"], "solar-p")
+            self.assertEqual(response.data["request_status"], "pending")
         self.client.force_authenticate(self.stranger)
         self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_origin_view_rejects_former_admin(self):
+        url = reverse(
+            "chat_messages:membership-request-origin",
+            kwargs={"request_id": self.join_request.id},
+        )
+        ProjectMember.objects.filter(user=self.admin2).update(is_active=False)
+        self.client.force_authenticate(self.admin2)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_former_admin_not_added_to_chat(self):
+        ProjectMember.objects.filter(user=self.admin2).update(is_active=False)
+        self.client.force_authenticate(self.admin)
+        self._respond()
+        self.join_request.refresh_from_db()
+        users = set(
+            Participant.objects.filter(
+                chat=self.join_request.response_chat
+            ).values_list("user_id", flat=True)
+        )
+        self.assertEqual(users, {self.admin.id, self.requester.id})
 
     def test_resolver_accepts_participant_in_response_chat(self):
         self.client.force_authenticate(self.admin)
