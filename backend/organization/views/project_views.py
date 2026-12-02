@@ -115,6 +115,7 @@ from organization.utility.follow import (
     set_user_following_project,
 )
 from organization.utility.notification import (
+    clear_project_join_request_notifications,
     create_comment_mention_notification,
     create_organization_project_published_notification,
     create_project_comment_notification,
@@ -2093,15 +2094,19 @@ class ManageJoinProjectView(RetrieveUpdateDestroyAPIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            if request_action == "approve":
-                request_manager.approve_request(decided_by=request.user)
-                create_project_join_request_approval_notification(request_id=request_id)
-            elif request_action == "reject":
-                request_manager.reject_request(decided_by=request.user)
-            else:
+            if request_action not in ("approve", "reject"):
                 raise NotImplementedError(
                     f"membership request action <{request_action}> is not implemented"
                 )
+            with transaction.atomic():
+                if request_action == "approve":
+                    request_manager.approve_request(decided_by=request.user)
+                    create_project_join_request_approval_notification(
+                        request_id=request_id
+                    )
+                else:
+                    request_manager.reject_request(decided_by=request.user)
+                clear_project_join_request_notifications(request_id=request_id)
 
             return Response(
                 data={"message": "Operation succeeded"}, status=status.HTTP_200_OK

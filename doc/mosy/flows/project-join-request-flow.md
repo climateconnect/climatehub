@@ -22,6 +22,10 @@ Clicking **Join** sends the request immediately with an empty message (no defaul
 
 After a join request is created, the backend notifies every project admin in-app and by email (spec `20261126_1000_issue_2308_join_request_message_in_admin_email.md`). The email contains the requester's message only when one was written (optional plain text; no message block when empty). The EN/DE Mailjet templates are maintained by hand in Mailjet (not in the repo) and must show the message block conditionally. The in-app notification text does not include the message.
 
+## Decision clears admin notifications (spec `20261201_1000_issue_2080_clear_join_request_notifications_after_decision.md`)
+
+When an admin approves or rejects a join request, the "wants to join your project" notification is deleted for every admin of the project (read or unread, including the deciding admin), in the same transaction as the decision. The requester's "request approved" notification is unaffected. Deploy note: run `cleanup_decided_join_request_notifications --dry-run`, then without the flag, once after release to remove existing stale notifications.
+
 ## Request clean-up (independent of the toggle; spec `20261130_1328_issue_2377_clear_join_requests_on_manual_add.md`)
 
 - **Direct add by an admin**: when an admin adds a person to the team directly (Manage members: add as member, which also reactivates a former member, or add as new Super Admin), any join request of that person for that project is deleted, whatever its status, together with its notifications. Membership change and deletion happen together per person.
