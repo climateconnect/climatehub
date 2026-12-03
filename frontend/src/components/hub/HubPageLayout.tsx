@@ -162,6 +162,7 @@ export default function HubPageLayout({
       }
       customTheme={customTheme}
       hasHubLandingPage={hubData?.landing_page_component ? true : false}
+      noIndex={hubData?.importance === 0}
     >
       <DonationCampaignInformation hubUrl={hubUrl} />
       {!isLocationHub && (

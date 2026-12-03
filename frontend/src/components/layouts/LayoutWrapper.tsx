@@ -56,6 +56,7 @@ export default function LayoutWrapper({
   noSpaceForFooter,
   description,
   image,
+  noIndex,
 }: any) {
   // The theme provided *above* the (hub) ThemeProvider rendered below. The previous makeStyles hook
   // was called here as well, so the page wrapper padding and snackbar colours came from this theme
@@ -183,6 +184,7 @@ export default function LayoutWrapper({
 
         <meta name="description" content={resolvedDescription} />
         <meta property="og:description" content={resolvedDescription} />
+        {noIndex && <meta name="robots" content="noindex" />}
       </Head>
       {/* If theme is falsy, slience the MUI console.warning for having an undefined theme */}
       <ThemeProvider theme={theme}>

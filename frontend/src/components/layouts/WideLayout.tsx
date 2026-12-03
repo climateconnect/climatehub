@@ -74,6 +74,8 @@ type Props = {
   hasHubLandingPage?: boolean;
   isLandingPage?: boolean;
   showDonationGoal?: boolean;
+  // adds <meta name="robots" content="noindex"> so search engines don't index the page
+  noIndex?: boolean;
 };
 //Wrapper layout component for pages where the content takes the whole width of the screen
 export default function WideLayout({
@@ -107,6 +109,7 @@ export default function WideLayout({
   isLandingPage,
   hasHubLandingPage,
   showDonationGoal,
+  noIndex,
 }: Props) {
   const [alertOpen, setAlertOpen] = useState(hideAlert ? false : true);
   const [initialMessageType, setInitialMessageType] = useState(null as any);
@@ -135,6 +138,7 @@ export default function WideLayout({
       useFloodStdFont={useFloodStdFont}
       theme={customTheme ?? theme}
       image={image}
+      noIndex={noIndex}
     >
       <CustomBackground hubUrl={hubUrl} />
 
