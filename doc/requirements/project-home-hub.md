@@ -77,6 +77,9 @@ The platform has no cheap, reliable answer to "which hub does this project belon
 - Only location hubs. Custom hubs (prio1) keep using `related_hubs` and the PRIO1 flag (D4). `related_hubs` is not repurposed.
 
 **R2. The project page declares its canonical URL** with the home hub: `/projects/<slug>?hub=<home hub>`, or without `?hub=` when there is no home hub. Applies regardless of which `?hub=` the visitor arrived with.
+- **Hidden hubs**: when the home hub is not launched yet (`importance` 0), the canonical URL leaves out `?hub=`, as if there were no home hub. Once the hub is launched, the canonical includes it. [Confirmed, product owner] Organisations add content to a hub before its official launch; the project content is not secret (it is reachable without hub context), only the hub must not appear in search before launch.
+- Decide this when the page is rendered, not when the home hub is stored, so launching a hub needs no recompute.
+- Context: branch `feat/dont-index-hidden-hubs` adds `noindex` only to pages under `/hubs/<slug>/…`. Project, organisation and profile pages opened with `?hub=<hidden hub>` (from `appHref` links, share buttons, notifications) stay indexable, and crawlers find them by following links on the hidden hub's pages (`noindex` does not stop link following). [Confirmed, code]
 
 **R3. Links to a project carry the project's home hub**, not the current hub, on surfaces that list or link projects across hubs: organisation page, user profile page, inbox notification deeplinks (flow 3). The API returns the home hub with each project in those lists. Notification emails and chat origin links should use the home hub too (Q4).
 
@@ -121,6 +124,7 @@ The platform has no cheap, reliable answer to "which hub does this project belon
 - **Q2. Perth & Kinross**: how does Perth show UK-wide projects today, and what should a UK project's home hub be: Perth, or none? Example: a project in Manchester shown on the Perth hub page. Without an answer, R1 and R2 either miss Perth's UK projects or attribute them inconsistently.
 - **Q3. Manual override**: should organisers or admins be able to set a project's hub manually, or is location always leading? Low priority.
 - **Q4. Notification emails and chat links**: should emails (today `get_common_related_hub`) and chat origin links (today no hub) also use the home hub? Likely yes for emails, since search engines don't index them but users land in the wrong or no hub.
+- **Q5. Hidden home hub in links (R3)**: when a project's home hub is not launched yet, should links from organisation pages, profiles and notifications still carry it? Carrying it leads visitors (and crawlers) into an unlaunched hub; leaving it out means the link carries no hub until launch. Related: organisation and profile pages opened with `?hub=<hidden hub>` have the same indexing gap as project pages (R2), but they are outside this brief.
 
 ## 11. Decisions
 
@@ -152,6 +156,6 @@ A project page uses the hub from the URL (`?hub=`). When a visitor (or a search 
 
 **Acceptance criteria**
 - [ ] Published projects inside or near a location hub have a home hub; it matches the hub's geography filter.
-- [ ] Project page has a canonical URL with the home hub, independent of the `?hub=` it was opened with.
+- [ ] Project page has a canonical URL with the home hub, independent of the `?hub=` it was opened with. If the home hub is not launched yet (importance 0), the canonical URL has no `?hub=`.
 - [ ] A project of hub B linked from an organisation page, a user profile page or an inbox notification opens in hub B.
 - [ ] Editing a hub's locations updates the home hub of affected projects.
