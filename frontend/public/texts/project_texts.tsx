@@ -231,6 +231,10 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       en: "Please log in to follow a project.",
       de: "Bitte logge dich ein, um einem Projekt zu folgen.",
     },
+    please_log_in_to_join_a_project: {
+      en: "Please log in to join a project.",
+      de: "Bitte logge dich ein, um einem Projekt beizutreten.",
+    },
     please_log_in_to_like_a_project: {
       en: "Please log in to like a project.",
       de: "Bitte logge dich ein, um ein Projekt zu liken.",

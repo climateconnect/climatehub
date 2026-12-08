@@ -84,12 +84,12 @@ module.exports = withBundleAnalyzer({
       },
       {
         source: "/spenden",
-        destination: "/de/donate",
+        destination: "/de/donate?utm_source=shortlink&utm_medium=redirect&utm_content=spenden",
         permanent: true,
       },
       {
         source: "/spendenwald",
-        destination: "/de/donate",
+        destination: "/de/donate?utm_source=shortlink&utm_medium=redirect&utm_content=spendenwald",
         // disabled redirect to donorforest for now
         // as the donorforest is not up to date
         // destination: "/de/donorforest",
@@ -97,81 +97,92 @@ module.exports = withBundleAnalyzer({
       },
       {
         source: "/klimakuechen-erlangen",
-        destination: "/de/projects/klimakuechen?hub=erlangen",
+        destination:
+          "/de/projects/klimakuechen?hub=erlangen&utm_source=shortlink&utm_medium=redirect&utm_campaign=erlangen&utm_content=klimakuechen-erlangen",
         permanent: true,
       },
       {
         source: "/blog/weihnachten",
-        destination: "/post/es-ist-weihnachtszeit-auf-climate-connect",
+        destination:
+          "/post/es-ist-weihnachtszeit-auf-climate-connect?utm_source=shortlink&utm_medium=redirect&utm_content=blog-weihnachten",
         permanent: true,
       },
       {
         source: "/klimapuzzle",
-        destination: "/de/projects/workshop-klimapuzzle?hub=marburg",
+        destination:
+          "/de/projects/workshop-klimapuzzle?hub=marburg&utm_source=shortlink&utm_medium=redirect&utm_campaign=marburg&utm_content=klimapuzzle",
         permanent: true,
       },
       {
         source: "/balkonien-em",
-        destination: "/de/projects/balkonien-26-in-kenzingen?hub=em",
+        destination:
+          "/de/projects/balkonien-26-in-kenzingen?hub=em&utm_source=shortlink&utm_medium=redirect&utm_campaign=em&utm_content=balkonien",
         permanent: true,
       },
       {
         source: "/balkonien-ks",
-        destination: "/de/projects/balkonien-26-in-kassel?hub=kassel",
+        destination:
+          "/de/projects/balkonien-26-in-kassel?hub=kassel&utm_source=shortlink&utm_medium=redirect&utm_campaign=kassel&utm_content=balkonien",
         permanent: true,
       },
       {
         source: "/balkonien-mr",
         destination:
-          "/de/projects/alles-muss-raus-ubrige-pv-module-von-balkonien-26-zu-verschenken?hub=marburg",
+          "/de/projects/alles-muss-raus-ubrige-pv-module-von-balkonien-26-zu-verschenken?hub=marburg&utm_source=shortlink&utm_medium=redirect&utm_campaign=marburg&utm_content=balkonien",
         permanent: true,
       },
       {
         source: "/mikrowald-erlangen",
-        destination: "/de/organizations/mikrowald-erlangen?hub=erlangen",
+        destination:
+          "/de/organizations/mikrowald-erlangen?hub=erlangen&utm_source=shortlink&utm_medium=redirect&utm_campaign=erlangen&utm_content=mikrowald-erlangen",
         permanent: true,
       },
       {
         source: "/hitzefrei",
-        destination: "/de/projects/wurzburg-entsiegeln?hub=wuerzburg",
+        destination:
+          "/de/projects/wurzburg-entsiegeln?hub=wuerzburg&utm_source=shortlink&utm_medium=redirect&utm_campaign=wuerzburg&utm_content=hitzefrei",
         permanent: true,
       },
       {
         source: "/upcycling",
-        destination: "https://climatehub.org/de/projects/aktionstag-upcycling?hub=kassel",
+        destination:
+          "https://climatehub.org/de/projects/aktionstag-upcycling?hub=kassel&utm_source=shortlink&utm_medium=redirect&utm_campaign=kassel&utm_content=upcycling",
         permanent: true,
       },
       {
         source: "/gradjetzt",
-        destination: "https://climatehub.org/de/projects/gradjetzt-gegen-die-angst-marburg",
+        destination:
+          "https://climatehub.org/de/projects/gradjetzt-gegen-die-angst-marburg?hub=marburg&utm_source=shortlink&utm_medium=redirect&utm_campaign=marburg&utm_content=gradjetzt",
         permanent: true,
       },
       {
         source: "/ewt",
-        destination: "https://climatehub.org/de/projects/energiewendetag-marburg?hub=marburg",
+        destination:
+          "https://climatehub.org/de/projects/energiewendetag-marburg?hub=marburg&utm_source=shortlink&utm_campaign=marburg&utm_medium=redirect&utm_content=ewt",
         permanent: true,
       },
       {
         source: "/zukunftlive",
         destination:
-          "https://climatehub.org/de/projects/mit-doktor-whatson-und-dem-climatehub-potsdam?hub=potsdam",
+          "https://climatehub.org/de/projects/mit-doktor-whatson-und-dem-climatehub-potsdam?hub=potsdam&utm_source=shortlink&utm_medium=redirect&utm_campaign=potsdam&utm_content=zukunftlive",
         permanent: true,
       },
       {
         source: "/naechsterhalt",
-        destination: "https://climatehub.org/de/projects/nachster-halt-zukunft?hub=erlangen",
+        destination:
+          "https://climatehub.org/de/projects/nachster-halt-zukunft?hub=erlangen&utm_source=shortlink&utm_campaign=erlangen&utm_medium=redirect&utm_content=naechsterhalt",
         permanent: true,
       },
       {
         source: "/waerme",
         destination:
-          "https://climatehub.org/de/projects/warmepumpen-in-mehrfamilienhausern-besichtigen?hub=em",
+          "https://climatehub.org/de/projects/warmepumpen-in-mehrfamilienhausern-besichtigen?hub=em&utm_source=shortlink&utm_medium=redirect&utm_campaign=em&utm_content=waerme",
         permanent: true,
       },
       {
         source: "/show-em",
         destination:
-          "https://climatehub.org/de/projects/cycling-cities-liveshow-in-emmendingen?hub=em",
+          "https://climatehub.org/de/projects/cycling-cities-liveshow-in-emmendingen?hub=em&utm_source=shortlink&utm_medium=redirect&utm_campaign=em&utm_content=show-em",
         permanent: true,
       },
       {
@@ -181,7 +192,7 @@ module.exports = withBundleAnalyzer({
       },
       {
         source: "/join",
-        destination: "/jobs",
+        destination: "/jobs?utm_source=shortlink&utm_medium=redirect&utm_content=join",
         permanent: true,
       },
     ];
@@ -219,25 +230,25 @@ module.exports = withBundleAnalyzer({
       {
         source: "/hitzefrei",
         has: [{ type: "host", value: "kassel.climatehub.org" }],
-        destination: `https://climatehub.org/de/projects/kassel-hitzefrei-kickoff?hub=kassel`,
+        destination: `https://climatehub.org/de/projects/kassel-hitzefrei-kickoff?hub=kassel&utm_source=subdomain&utm_medium=redirect&utm_campaign=kassel&utm_content=hitzefrei`,
         permanent: true,
       },
       {
         source: "/100",
         has: [{ type: "host", value: "marburg.climatehub.org" }],
-        destination: `https://climatehub.org/de/hubs/marburg/crowdfunding`,
+        destination: `https://climatehub.org/de/hubs/marburg/crowdfunding?utm_source=subdomain&utm_medium=redirect&utm_campaign=marburg&utm_content=crowdfunding`,
         permanent: false,
       },
       {
         source: "/100",
         has: [{ type: "host", value: "potsdam.climatehub.org" }],
-        destination: `https://climatehub.org/de/hubs/potsdam/crowdfunding`,
+        destination: `https://climatehub.org/de/hubs/potsdam/crowdfunding?utm_source=subdomain&utm_medium=redirect&utm_campaign=potsdam&utm_content=crowdfunding`,
         permanent: false,
       },
       {
         source: "/100",
         has: [{ type: "host", value: "em.climatehub.org" }],
-        destination: `https://climatehub.org/de/hubs/em/crowdfunding`,
+        destination: `https://climatehub.org/de/hubs/em/crowdfunding?utm_source=subdomain&utm_medium=redirect&utm_campaign=em&utm_content=crowdfunding`,
         permanent: false,
       },
       // 2. Cross-domain subdomain redirects (German first, then English fallback)
