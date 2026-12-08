@@ -41,7 +41,7 @@ export default function SignupInterestsStep({
   showHeader = true,
 }: SignupInterestsStepProps) {
   const { locale, ReactGA } = useContext(UserContext);
-  const texts = getTexts({ page: "profile", locale: locale, hubName: hubUrl });
+  const texts = getTexts({ page: "profile", locale: locale, hubUrl: hubUrl });
   const [selectedSectors, setSelectedSectors] = useState<Sector[]>([]);
   const [sectorOptions, setSectorOptions] = useState<Sector[]>([]);
   const [isLoadingSectors, setIsLoadingSectors] = useState(true);

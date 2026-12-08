@@ -48,7 +48,7 @@ Companion to `doc/spec/20260701_1205_refactor_frontend_hub_context.md`.
 **Objective:** Introduce the reactive hub context and the shared hubs list without touching any component that reads hub state.
 
 **Changes**
-- `HubProvider` placed **outside** `UserContext.Provider` in `pages/_app.tsx`. It fetches the hubs list **once on the server** (`getInitialProps`) and exposes: active hub slug, active hub object, active hub theme, full hubs list. Active slug derived from `router.query` (`getHubslugFromUrl`: path `hubUrl` preferred, `?hub=` fallback).
+- `HubProvider` placed **outside** `UserContext.Provider` in `pages/_app.tsx`. It fetches the hubs list **once on the server** (`getInitialProps`) and exposes: active hub slug, active hub object, active hub theme, full hubs list. Active slug derived from `router.query` (`getHubSlugsFromQuery`: path `hubUrl` preferred, `?hub=` fallback). On sub-hub pages the active slug is the parent hub (it drives navigation, branding and `?hub=` links); the composed sub-hub slug is exposed separately as `browseHubSlug` for the browse data (fixed 2026-12-08, see the welcome-box/sub-hub fix).
 - `UserContext.hubUrl` becomes a **shim** reading from `HubContext` (possible because `HubProvider` wraps it).
 - Hub data/theme fetched on slug change, cached by slug.
 

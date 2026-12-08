@@ -84,7 +84,7 @@ export default function CreateOrganization({
     page: "organization",
     locale: locale,
     user: user ?? undefined,
-    hubName: hubUrl,
+    hubUrl: hubUrl,
   });
   const steps = ["basicorganizationinfo", "detailledorganizationinfo", "checktranslations"];
   const DRAFT_SAVED_STEP = "draftsaved";

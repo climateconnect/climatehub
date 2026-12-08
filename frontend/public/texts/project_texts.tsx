@@ -2,7 +2,7 @@ import { Link } from "@mui/material";
 import React from "react";
 import { appHref } from "../lib/appLink";
 
-export default function getProjectTexts({ project, user, url_slug, locale, creator, hubName }) {
+export default function getProjectTexts({ project, user, url_slug, locale, creator, hubUrl }) {
   // Helper function to generate draft text for different project types
   const getDraftText = (type: "project" | "idea" | "event") => {
     const typeConfig = {
@@ -27,7 +27,7 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
     };
 
     const config = typeConfig[type];
-    const profileUrl = appHref(`/profiles/${user?.url_slug}#projects`, { hubUrl: hubName, locale });
+    const profileUrl = appHref(`/profiles/${user?.url_slug}#projects`, { hubUrl, locale });
 
     return {
       en: (
@@ -64,7 +64,7 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
     };
 
     const config = typeConfig[type];
-    const viewUrl = appHref("/projects/" + url_slug, { hubUrl: hubName, locale });
+    const viewUrl = appHref("/projects/" + url_slug, { hubUrl, locale });
 
     return {
       en: (
@@ -1029,10 +1029,7 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       en: (
         <>
           If your organisation does not exist yet{" "}
-          <Link
-            href={appHref("/createorganization", { hubUrl: hubName, locale })}
-            underline="always"
-          >
+          <Link href={appHref("/createorganization", { hubUrl, locale })} underline="always">
             click here
           </Link>{" "}
           to create it.
@@ -1041,10 +1038,7 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       de: (
         <>
           Wenn das Profil deiner Organisation noch nicht existiert,{" "}
-          <Link
-            href={appHref("/createorganization", { hubUrl: hubName, locale })}
-            underline="always"
-          >
+          <Link href={appHref("/createorganization", { hubUrl, locale })} underline="always">
             klicke hier
           </Link>{" "}
           um sie zu erstellen.
