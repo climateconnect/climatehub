@@ -304,7 +304,7 @@ export type LocaleType = "en" | "de" | undefined;
 export interface HubData {
   landing_page_component: string;
   hub_type: string;
-  // 0 hides the hub from the hubs overview and sitemap, and adds a noindex meta tag
+  // 0 hides the hub from the hubs overview and sitemap, and adds a noindex meta tag (see isHiddenHub)
   importance?: number;
   [key: string]: any;
 }

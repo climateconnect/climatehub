@@ -19,7 +19,6 @@ export default function DevlinkPage({
   fixedHeader,
   isLandingPage,
   showDonationGoal,
-  noIndex,
 }: any) {
   const { locale } = useContext(UserContext);
   const texts = getTexts({ page: "navigation", locale: locale });
@@ -40,7 +39,6 @@ export default function DevlinkPage({
         isLandingPage={isLandingPage}
         noSpaceBottom
         showDonationGoal={showDonationGoal}
-        noIndex={noIndex}
       >
         <DevLinkProvider>{children}</DevLinkProvider>
       </WideLayout>

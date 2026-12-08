@@ -6,6 +6,7 @@ import HubHeaderImage from "./HubHeaderImage";
 import HubContent from "./HubContent";
 import PageNav from "../pageNav/PageNav";
 import HubSupporters from "./HubSupporters";
+import HubNoIndex from "./HubNoIndex";
 import HubLinkButton from "./HubLinkButton";
 import DonationCampaignInformation from "../staticpages/donate/DonationCampaignInformation";
 import { FabShareButton } from "./FabShareButton";
@@ -162,8 +163,8 @@ export default function HubPageLayout({
       }
       customTheme={customTheme}
       hasHubLandingPage={hubData?.landing_page_component ? true : false}
-      noIndex={hubData?.importance === 0}
     >
+      <HubNoIndex hubData={hubData} />
       <DonationCampaignInformation hubUrl={hubUrl} />
       {!isLocationHub && (
         <HubHeaderImage

@@ -2,6 +2,7 @@ import * as React from "react";
 import { ComponentType, FC, useContext } from "react";
 import UserContext from "../context/UserContext";
 import DevlinkPage from "../devlink/DevlinkPage";
+import HubNoIndex from "./HubNoIndex";
 import WideLayout from "../layouts/WideLayout";
 import PageNotFound from "../general/PageNotFound";
 import getTexts from "../../../public/texts/texts";
@@ -45,8 +46,8 @@ const HubLandingPage: FC<HubLandingPageProps> = ({ hubData, hubUrl, EnComponent,
       isLandingPage={true}
       headerBackground={theme.palette.primary.main}
       showDonationGoal={true}
-      noIndex={hubData.importance === 0}
     >
+      <HubNoIndex hubData={hubData} />
       {locale === "en" ? <EnComponent /> : <DeComponent />}
     </DevlinkPage>
   );

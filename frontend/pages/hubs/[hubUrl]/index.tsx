@@ -1,6 +1,7 @@
 import React, { FC, useContext } from "react";
 import UserContext from "../../../src/components/context/UserContext";
 import DevlinkPage from "../../../src/components/devlink/DevlinkPage";
+import HubNoIndex from "../../../src/components/hub/HubNoIndex";
 import WideLayout from "../../../src/components/layouts/WideLayout";
 import PageNotFound from "../../../src/components/general/PageNotFound";
 import getTexts from "../../../public/texts/texts";
@@ -99,8 +100,8 @@ const LandingPage: FC<LandingPageProps> = ({ hubData, hubUrl }) => {
       isLandingPage={true}
       headerBackground={theme.palette.primary.main}
       showDonationGoal={true}
-      noIndex={hubData.importance === 0}
     >
+      <HubNoIndex hubData={hubData} />
       <NotFoundPage link={`/hubs/${hubUrl}/browse`} />
     </DevlinkPage>
   );

@@ -150,6 +150,7 @@ class HubStubSerializer(serializers.ModelSerializer):
             "icon",
             "icon_background_color",
             "landing_page_component",
+            "importance",
         )
 
     def get_hub_type(self, obj):
