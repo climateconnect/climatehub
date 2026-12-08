@@ -484,3 +484,142 @@ class TestChangeCreatorClearsRequests(DirectAddBase):
             ProjectMember.objects.filter(user=self.user, project=self.project).exists()
         )
         self.assertTrue(MembershipRequests.objects.filter(user=self.user).exists())
+
+
+class DecisionBase(RejoinProjectTeamBase):
+    def setUp(self):
+        super().setUp()
+        self.admin2 = User.objects.create_user(username="admin2", password="pw")
+        UserProfile.objects.create(
+            user=self.admin2,
+            url_slug="admin2",
+            name="admin2",
+            language=Language.objects.get(language_code="en"),
+        )
+        ProjectMember.objects.create(
+            user=self.admin2,
+            project=self.project,
+            role=self.admin_role,
+            availability=self.availability,
+        )
+        self.req = self._create_request(RequestStatus.PENDING)
+        self.notification = Notification.objects.create(
+            notification_type=Notification.JOIN_PROJECT_REQUEST,
+            membership_request=self.req,
+        )
+        for admin in (self.admin, self.admin2):
+            UserNotification.objects.create(user=admin, notification=self.notification)
+
+    def _decide(self, action, request_id=None):
+        self.client.force_authenticate(self.admin)
+        return self.client.post(
+            reverse(
+                "organization:request-membership-action-entity",
+                kwargs={
+                    "url_slug": "rejoin",
+                    "request_action": action,
+                    "request_id": request_id or self.req.id,
+                },
+            )
+        )
+
+    def _count(self):
+        return UserNotification.objects.filter(
+            notification__notification_type=Notification.JOIN_PROJECT_REQUEST
+        ).count()
+
+
+class TestDecisionClearsAdminNotifications(DecisionBase):
+    def test_approve_clears_for_all_admins(self):
+        self.assertEqual(self._decide("approve").status_code, 200)
+        self.assertEqual(self._count(), 0)
+        self.assertTrue(
+            UserNotification.objects.filter(
+                user=self.user,
+                notification__notification_type=Notification.PROJECT_JOIN_REQUEST_APPROVED,
+            ).exists()
+        )
+
+    def test_reject_clears_for_all_admins(self):
+        self.assertEqual(self._decide("reject").status_code, 200)
+        self.assertEqual(self._count(), 0)
+        self.assertFalse(UserNotification.objects.filter(user=self.user).exists())
+
+    def test_read_notification_removed_too(self):
+        UserNotification.objects.filter(user=self.admin2).update(read_at=timezone.now())
+        self._decide("reject")
+        self.assertEqual(self._count(), 0)
+
+    def test_other_notifications_untouched(self):
+        other_user = User.objects.create_user(username="o", password="pw")
+        other_req = self._create_request(RequestStatus.PENDING, user=other_user)
+        other_n = Notification.objects.create(
+            notification_type=Notification.JOIN_PROJECT_REQUEST,
+            membership_request=other_req,
+        )
+        UserNotification.objects.create(user=self.admin, notification=other_n)
+        unrelated = Notification.objects.create(
+            notification_type=Notification.PROJECT_JOIN_REQUEST_APPROVED,
+            membership_request=other_req,
+        )
+        UserNotification.objects.create(user=self.admin, notification=unrelated)
+        self._decide("approve")
+        self.assertEqual(
+            set(
+                UserNotification.objects.filter(user=self.admin).values_list(
+                    "notification_id", flat=True
+                )
+            ),
+            {other_n.id, unrelated.id},
+        )
+
+    def test_already_decided_keeps_notifications(self):
+        MembershipRequests.objects.filter(id=self.req.id).update(
+            request_status=RequestStatus.APPROVED.value
+        )
+        self.assertEqual(self._decide("reject").status_code, 409)
+        self.assertEqual(self._count(), 2)
+
+    def test_unknown_request_keeps_notifications(self):
+        self.assertEqual(self._decide("approve", request_id=99999).status_code, 404)
+        self.assertEqual(self._count(), 2)
+
+    def test_rolls_back_if_cleanup_fails(self):
+        with mock.patch(
+            "organization.views.project_views.clear_project_join_request_notifications",
+            side_effect=Exception("boom"),
+        ):
+            res = self._decide("approve")
+        self.assertEqual(res.status_code, 500)
+        self.req.refresh_from_db()
+        self.assertEqual(self.req.request_status, RequestStatus.PENDING.value)
+        self.assertEqual(self._count(), 2)
+        self.assertFalse(
+            ProjectMember.objects.filter(user=self.user, project=self.project).exists()
+        )
+
+
+class TestCleanupDecidedNotificationsCommand(DecisionBase):
+    def _run(self, *args):
+        call_command(
+            "cleanup_decided_join_request_notifications", *args, stdout=StringIO()
+        )
+
+    def test_dry_run_and_apply(self):
+        MembershipRequests.objects.filter(id=self.req.id).update(
+            request_status=RequestStatus.APPROVED.value
+        )
+        other_user = User.objects.create_user(username="o", password="pw")
+        pending = self._create_request(RequestStatus.PENDING, user=other_user)
+        pn = Notification.objects.create(
+            notification_type=Notification.JOIN_PROJECT_REQUEST,
+            membership_request=pending,
+        )
+        UserNotification.objects.create(user=self.admin, notification=pn)
+
+        self._run("--dry-run")
+        self.assertEqual(self._count(), 3)
+        self._run()
+        self.assertEqual(self._count(), 1)
+        self._run()  # idempotent
+        self.assertEqual(self._count(), 1)
