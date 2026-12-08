@@ -111,18 +111,26 @@ describe("ProjectRegistrationsContent – seats", () => {
 
 describe("ProjectRegistrationsContent – column selector", () => {
   const fields: any[] = [
-    { id: 1, label: "Vegetarian", field_type: "checkbox", order: 1 },
+    {
+      id: 1,
+      label: "Checkbox 1",
+      field_type: "checkbox",
+      order: 1,
+      settings: { description: "<p>Vegetarian</p>" },
+    },
     {
       id: 2,
-      label: "Diet",
+      label: "Single choice 1",
+      settings: { title: "Diet" },
       field_type: "option_select",
       order: 2,
       options: [{ id: 10, title: "Vegan" }],
     },
-    { id: 3, label: "Note", field_type: "text", order: 3 },
+    { id: 3, label: "Text 1", field_type: "text", order: 3, settings: { title: "Note" } },
     {
       id: 4,
-      label: "Food",
+      label: "Inventory 1",
+      settings: { title: "Food" },
       field_type: "inventory",
       order: 4,
       options: [{ id: 11, title: "Salad" }],
@@ -182,5 +190,17 @@ describe("ProjectRegistrationsContent – column selector", () => {
     fireEvent.click(within(panel).getByLabelText("Note"));
     expect(screen.getAllByRole("img", { name: "Yes" })).toHaveLength(1);
     expect(screen.getByText("Hello there")).toBeInTheDocument();
+  });
+
+  it("keeps the name columns when hiding all columns", async () => {
+    const panel = await openPanel();
+    const toggleAll = within(panel).getByRole("checkbox", { name: /show\/hide all/i });
+    // Show everything, then hide everything again.
+    fireEvent.click(toggleAll);
+    expect(screen.getByRole("columnheader", { name: "Diet" })).toBeInTheDocument();
+    fireEvent.click(toggleAll);
+    expect(screen.queryByRole("columnheader", { name: "Diet" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "First name" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Last name" })).toBeInTheDocument();
   });
 });

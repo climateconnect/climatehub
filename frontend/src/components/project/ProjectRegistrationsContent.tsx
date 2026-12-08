@@ -44,7 +44,12 @@ import Cookies from "universal-cookie";
 import { apiRequest, getLocalePrefix } from "../../../public/lib/apiOperations";
 
 import getTexts from "../../../public/texts/texts";
-import { EventRegistrationData, Project, RegistrationFieldAnswer } from "../../types";
+import {
+  EventRegistrationData,
+  Project,
+  RegistrationField,
+  RegistrationFieldAnswer,
+} from "../../types";
 import { resolveAnswerToStrings } from "../../utils/resolveRegistrationFieldAnswer";
 import { sumActiveSeats } from "../../utils/eventRegistrationHelpers";
 import UserContext from "../context/UserContext";
@@ -135,6 +140,20 @@ const NON_TOGGLEABLE_COLUMNS = [
 
 const getTogglableColumns = (columns: GridColDef[]) =>
   columns.map((c) => c.field).filter((f) => !NON_TOGGLEABLE_COLUMNS.includes(f));
+
+/**
+ * Organiser-facing name of a custom field: the title they typed (option/inventory/time slot/text)
+ * or the checkbox description (sanitized HTML, tags stripped). `label` is only an internal
+ * default like "Checkbox 1", so it is the last fallback.
+ */
+function getFieldDisplayName(field: RegistrationField): string {
+  const raw = field.field_type === "checkbox" ? field.settings?.description : field.settings?.title;
+  const text = (raw ?? "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text || field.label;
+}
 
 function CustomColumnMenu(props: GridColumnMenuProps) {
   return <GridColumnMenu {...props} slots={{ columnMenuColumnsItem: null }} />;
@@ -459,7 +478,15 @@ export default function ProjectRegistrationsContent({
       customFieldColumnNames.push(colName);
       customFieldColumns.push({
         field: colName,
-        headerName: `${field.label}${columnSpec[i].columnSuffix}`,
+        headerName: `${getFieldDisplayName(field)}${columnSpec[i].columnSuffix}`,
+        // One line with ellipsis; the full text is in a tooltip. headerName stays complete for CSV.
+        renderHeader: (params) => (
+          <Tooltip title={params.colDef.headerName ?? ""} arrow>
+            <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
+              {params.colDef.headerName}
+            </Typography>
+          </Tooltip>
+        ),
         width: 180,
         minWidth: 120,
         sortable: false,
@@ -614,6 +641,7 @@ export default function ProjectRegistrationsContent({
                   },
                   {
                     field: "user_first_name",
+                    hideable: false,
                     headerName: texts.first_name,
                     flex: 1,
                     minWidth: 120,
@@ -628,6 +656,7 @@ export default function ProjectRegistrationsContent({
                   },
                   {
                     field: "user_last_name",
+                    hideable: false,
                     headerName: texts.last_name,
                     flex: 1,
                     minWidth: 120,
@@ -812,6 +841,19 @@ export default function ProjectRegistrationsContent({
               }}
               slotProps={{
                 columnsManagement: { getTogglableColumns },
+                // Keep long field titles from stretching the panel: fixed width, 2 lines max
+                panel: {
+                  sx: {
+                    "& .MuiDataGrid-columnsManagement": { width: 340, maxWidth: "80vw" },
+                    "& .MuiDataGrid-columnsManagementRow .MuiFormControlLabel-label": {
+                      display: "-webkit-box",
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: "vertical",
+                      overflow: "hidden",
+                      overflowWrap: "anywhere",
+                    },
+                  },
+                },
                 toolbar: {
                   search,
                   onSearchChange: setSearch,
