@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { ThemeProvider } from "@mui/material/styles";
 import theme from "../../themes/theme";
@@ -106,5 +106,81 @@ describe("ProjectRegistrationsContent – seats", () => {
     await waitFor(() => expect(screen.getByText("Ada")).toBeInTheDocument());
     expect(screen.queryByRole("columnheader", { name: "Seats" })).not.toBeInTheDocument();
     expect(screen.queryByText(/seats? booked/)).not.toBeInTheDocument();
+  });
+});
+
+describe("ProjectRegistrationsContent – column selector", () => {
+  const fields: any[] = [
+    { id: 1, label: "Vegetarian", field_type: "checkbox", order: 1 },
+    {
+      id: 2,
+      label: "Diet",
+      field_type: "option_select",
+      order: 2,
+      options: [{ id: 10, title: "Vegan" }],
+    },
+    { id: 3, label: "Note", field_type: "text", order: 3 },
+    {
+      id: 4,
+      label: "Food",
+      field_type: "inventory",
+      order: 4,
+      options: [{ id: 11, title: "Salad" }],
+    },
+  ];
+
+  function rowsWithAnswers() {
+    return [
+      {
+        ...makeRow(1, "Ada", 1),
+        field_answers: [
+          { field: 1, value_boolean: true },
+          { field: 2, value_option: 10 },
+          { field: 3, value_text: "Hello there" },
+          { field: 4, value_option: 11, value_number: 2 },
+        ],
+      },
+      { ...makeRow(2, "Bob", 1), field_answers: [{ field: 1, value_boolean: false }] },
+    ];
+  }
+
+  async function openPanel() {
+    mockApiRequest.mockResolvedValue({ data: rowsWithAnswers() });
+    renderContent(makeRegistration({ fields }));
+    await waitFor(() => expect(screen.getByText("Ada")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /columns/i }));
+    await screen.findByRole("checkbox", { name: "Diet" });
+    return document.body;
+  }
+
+  it("hides custom columns by default and shows them after toggling", async () => {
+    const panel = await openPanel();
+    expect(screen.queryByRole("columnheader", { name: "Diet" })).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByLabelText("Diet"));
+    expect(screen.getByRole("columnheader", { name: "Diet" })).toBeInTheDocument();
+    expect(screen.getByText("Vegan")).toBeInTheDocument();
+  });
+
+  it("lists inventory item and amount, but no technical columns", async () => {
+    const panel = await openPanel();
+    expect(within(panel).getByLabelText("Food-item")).toBeInTheDocument();
+    expect(within(panel).getByLabelText("Food-amount")).toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("checkbox", { name: "Registration date (ISO)" })
+    ).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("checkbox", { name: "Cancellation date (ISO)" })
+    ).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("checkbox", { name: "Cancellation reason" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders a check mark for true only, and text for text answers", async () => {
+    const panel = await openPanel();
+    fireEvent.click(within(panel).getByLabelText("Vegetarian"));
+    fireEvent.click(within(panel).getByLabelText("Note"));
+    expect(screen.getAllByRole("img", { name: "Yes" })).toHaveLength(1);
+    expect(screen.getByText("Hello there")).toBeInTheDocument();
   });
 });

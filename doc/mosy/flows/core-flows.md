@@ -98,6 +98,7 @@
    1. The registration is soft-cancelled (`cancelled_at` / `cancelled_by` set; a self-cancel may carry a reason).
    2. All seats of the registration are freed; the event re-opens from FULL when seats become available.
    3. The attendee list and CSV keep showing the row with its former seat count, excluded from capacity.
+   4. Organisers can show custom registration fields as columns in the attendee list via the "Columns" button (hidden by default, not persisted; CSV/print always contain all columns).
 - **Notes**:
    - Re-registration re-uses the row and replaces the answers and the seat count.
 

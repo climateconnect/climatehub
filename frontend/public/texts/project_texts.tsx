@@ -2164,6 +2164,10 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       en: "Cancelled",
       de: "Storniert",
     },
+    registration_checkbox_checked: {
+      en: "Yes",
+      de: "Ja",
+    },
     view_registration_answers: {
       en: "View answers",
       de: "Antworten anzeigen",
