@@ -51,6 +51,7 @@ import {
   RegistrationFieldAnswer,
 } from "../../types";
 import { resolveAnswerToStrings } from "../../utils/resolveRegistrationFieldAnswer";
+import { decodeHtmlEntities } from "../../utils/plainText";
 import { sumActiveSeats } from "../../utils/eventRegistrationHelpers";
 import UserContext from "../context/UserContext";
 import CancelGuestRegistrationModal, { RegistrationInfo } from "./CancelGuestRegistrationModal";
@@ -148,8 +149,7 @@ const getTogglableColumns = (columns: GridColDef[]) =>
  */
 function getFieldDisplayName(field: RegistrationField): string {
   const raw = field.field_type === "checkbox" ? field.settings?.description : field.settings?.title;
-  const text = (raw ?? "")
-    .replace(/<[^>]*>/g, " ")
+  const text = decodeHtmlEntities((raw ?? "").replace(/<[^>]*>/g, " "))
     .replace(/\s+/g, " ")
     .trim();
   return text || field.label;

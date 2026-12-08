@@ -169,6 +169,28 @@ describe("ProjectRegistrationsContent – column selector", () => {
     expect(screen.getByText("Vegan")).toBeInTheDocument();
   });
 
+  it("decodes HTML entities in checkbox titles", async () => {
+    mockApiRequest.mockResolvedValue({ data: rowsWithAnswers() });
+    renderContent(
+      makeRegistration({
+        fields: [
+          {
+            id: 1,
+            label: "Checkbox 1",
+            field_type: "checkbox",
+            order: 1,
+            settings: { description: "<p>Vegetarian &amp; vegan&nbsp;meal</p>" },
+          } as any,
+        ],
+      })
+    );
+    await waitFor(() => expect(screen.getByText("Ada")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /columns/i }));
+    expect(
+      await screen.findByRole("checkbox", { name: "Vegetarian & vegan meal" })
+    ).toBeInTheDocument();
+  });
+
   it("lists inventory item and amount, but no technical columns", async () => {
     const panel = await openPanel();
     expect(within(panel).getByLabelText("Food-item")).toBeInTheDocument();
