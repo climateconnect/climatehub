@@ -351,6 +351,14 @@ export default function ProjectPageRoot({
    * on user token stored in cookies.
    */
   const handleSendProjectJoinRequest = async (message?: string): Promise<boolean> => {
+    if (!user) {
+      showFeedbackMessage({
+        message: <span>{texts.please_log_in_to_join_a_project}</span>,
+        error: true,
+        promptLogIn: true,
+      });
+      return false;
+    }
     // Get the actual project name from the URL, removing any query params
     // and projects/ prefix. For example,
     // "/projects/Anotherproject6?projectId=Anotherproject6" -> "Anotherproject6"
@@ -383,8 +391,9 @@ export default function ProjectPageRoot({
       handleJoinRequest(true);
       return true;
     } catch (error) {
+      if (!error?.response) console.error(error);
       showFeedbackMessage({
-        message: error?.response?.data?.message,
+        message: error?.response?.data?.message ?? texts.something_went_wrong,
         error: true,
       });
       if (error?.response?.data?.message === "Request already exists to join project") {
