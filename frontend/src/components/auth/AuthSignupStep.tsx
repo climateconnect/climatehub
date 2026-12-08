@@ -36,7 +36,7 @@ export default function AuthSignupStep({
   isEventSignup = false,
 }: AuthSignupStepProps) {
   const { locale, ReactGA } = useContext(UserContext);
-  const texts = getTexts({ page: "profile", locale: locale, hubName: hubUrl });
+  const texts = getTexts({ page: "profile", locale: locale, hubUrl: hubUrl });
 
   const [currentStep, setCurrentStep] = useState<SignupStep>("personal_info");
   const [personalInfo, setPersonalInfo] = useState<PersonalInfoData | null>(null);

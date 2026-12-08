@@ -46,7 +46,7 @@ export default function AuthPasswordLogin({
   showHeader = true,
 }: AuthPasswordLoginProps) {
   const { locale, signIn, ReactGA } = useContext(UserContext);
-  const texts = getTexts({ page: "profile", locale: locale, hubName: hubUrl });
+  const texts = getTexts({ page: "profile", locale: locale, hubUrl: hubUrl });
 
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);

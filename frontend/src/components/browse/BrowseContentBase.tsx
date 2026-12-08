@@ -66,7 +66,7 @@ type Props = {
     hasMore: boolean;
     isFetchingMoreData: boolean;
     handleLoadMoreData: (_hubUrl?: string) => Promise<void>;
-    hubUrl: string;
+    browseHubSlug: string;
   }) => ReactNode;
 };
 
@@ -85,7 +85,7 @@ export default function BrowseContentBase({
   renderItems,
 }: Props) {
   const { locale } = useContext(UserContext);
-  const { hubUrl } = useContext(HubContext);
+  const { browseHubSlug } = useContext(HubContext);
   const { showFeedbackMessage } = useContext(FeedbackContext);
   const { handleUpdateFilterValues } = useContext(FilterContext);
   const {
@@ -122,7 +122,7 @@ export default function BrowseContentBase({
           newFilters: result.newFilters,
           closeFilters: false,
           filterChoices,
-          hubUrl,
+          hubUrl: browseHubSlug,
           initialLocationFilter,
         });
       }
@@ -149,7 +149,7 @@ export default function BrowseContentBase({
             activeFilterCount={activeFilterCount}
             filtersExpanded={filtersExpandedOnMobile}
             onSubmit={(searchType, value) =>
-              handleSearchSubmit({ searchValue: value, filterChoices, hubUrl })
+              handleSearchSubmit({ searchValue: value, filterChoices, hubUrl: browseHubSlug })
             }
             setFiltersExpanded={isSmallScreen ? setFiltersExpandedOnMobile : setFiltersExpanded}
             type={type}
@@ -176,7 +176,7 @@ export default function BrowseContentBase({
               newFilters,
               closeFilters,
               filterChoices,
-              hubUrl,
+              hubUrl: browseHubSlug,
               initialLocationFilter,
             });
             if (res?.closeFilters) {
@@ -196,7 +196,7 @@ export default function BrowseContentBase({
           initialLocationFilter={initialLocationFilter}
           nonFilterParams={nonFilterParams}
           searchSubmit={(searchType, value) =>
-            handleSearchSubmit({ searchValue: value, filterChoices, hubUrl })
+            handleSearchSubmit({ searchValue: value, filterChoices, hubUrl: browseHubSlug })
           }
         />
       )}
@@ -211,7 +211,7 @@ export default function BrowseContentBase({
               hasMore,
               isFetchingMoreData,
               handleLoadMoreData,
-              hubUrl,
+              browseHubSlug,
             })}
           </Suspense>
         )}

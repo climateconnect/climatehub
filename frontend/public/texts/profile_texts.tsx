@@ -2,7 +2,7 @@ import { Link } from "@mui/material";
 import React from "react";
 import { appHref } from "../lib/appLink";
 
-export default function getProfileTexts({ profile, hubName, locale }) {
+export default function getProfileTexts({ profile, hubUrl, locale }) {
   return {
     no_members_found: {
       en: "No members found. Try changing or removing your filter or search query.",
@@ -228,10 +228,7 @@ export default function getProfileTexts({ profile, hubName, locale }) {
       en: (
         <>
           If the email does not arrive after 5 minutes,{" "}
-          <Link
-            href={appHref("/resend_verification_email", { hubUrl: hubName, locale })}
-            underline="hover"
-          >
+          <Link href={appHref("/resend_verification_email", { hubUrl, locale })} underline="hover">
             click here
           </Link>{" "}
           to resend it.
@@ -240,10 +237,7 @@ export default function getProfileTexts({ profile, hubName, locale }) {
       de: (
         <>
           Wenn die E-Mail nach 5 Minuten noch nicht angekommen ist,{" "}
-          <Link
-            href={appHref("/resend_verification_email", { hubUrl: hubName, locale })}
-            underline="hover"
-          >
+          <Link href={appHref("/resend_verification_email", { hubUrl, locale })} underline="hover">
             klicke hier
           </Link>
           , um sie erneut versenden zu lassen.

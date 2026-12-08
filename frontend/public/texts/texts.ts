@@ -46,7 +46,10 @@ type Args<P extends Page> = {
   classes?: Record<string, string>;
   filterType?: string;
   goal?: string;
+  /** Display name of the hub (e.g. "Perth & Kinross"), used inside sentences. */
   hubName?: string;
+  /** Hub slug (e.g. "perth"), used for hub-aware links and to apply `custom_hub_texts`. */
+  hubUrl?: string;
   idea?: any;
   isNarrowScreen?: boolean;
   locale: CcLocale;
@@ -66,6 +69,7 @@ export default function getTexts<P extends Page>({
   filterType,
   goal,
   hubName,
+  hubUrl,
   idea,
   isNarrowScreen,
   locale,
@@ -113,26 +117,26 @@ export default function getTexts<P extends Page>({
       organization: organization,
       locale: locale,
       user: user,
-      hubName: hubName,
+      hubUrl: hubUrl,
     }),
-    profile: getProfileTexts({ profile: profile, locale: locale, hubName: hubName }),
+    profile: getProfileTexts({ profile: profile, locale: locale, hubUrl: hubUrl }),
     project: getProjectTexts({
       project: project,
       user: user,
       url_slug: url_slug,
       locale: locale,
       creator: creator,
-      hubName: hubName,
+      hubUrl: hubUrl,
     }),
     settings: settings_texts,
   };
 
   let text = { ...texts[page], ...general_texts };
 
-  if (hubName && hubName in custom_hub_texts) {
+  if (hubUrl && hubUrl in custom_hub_texts) {
     // replaces/updates the general texts with the custom texts
     // if no version is given, the default version is used
-    text = { ...text, ...custom_hub_texts[hubName] };
+    text = { ...text, ...custom_hub_texts[hubUrl] };
   }
 
   const defaultLocale = "en";

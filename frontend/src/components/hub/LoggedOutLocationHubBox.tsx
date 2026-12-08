@@ -9,7 +9,6 @@ import LightbulbIcon from "@mui/icons-material/Lightbulb";
 import FavoriteIcon from "@mui/icons-material/Favorite";
 import GroupAddIcon from "@mui/icons-material/GroupAdd";
 import { appHref } from "../../../public/lib/appLink";
-import { useRouter } from "next/router";
 import { HubContext } from "../context/HubContext";
 
 const shouldForwardProp = (prop: PropertyKey) => typeof prop !== "string" || !prop.startsWith("$");
@@ -131,11 +130,14 @@ const ButtonContainer = styled("div")(({ theme }) => ({
 
 export default function LoggedOutLocationHubBox({ headline, isLocationHub, location }) {
   const { locale } = useContext(UserContext);
-  const { hubUrl } = useContext(HubContext);
+  // on sub-hub pages `hubUrl` is the parent hub (e.g. "perth"), which holds the
+  // custom hub texts incl. the sub-hub welcome texts
+  const { hubUrl, subHubSegment } = useContext(HubContext);
   const texts = getTexts({
     page: "dashboard",
     locale: locale,
     hubName: location,
+    hubUrl: hubUrl,
   });
 
   const isNarrowScreen = useMediaQuery<Theme>(theme.breakpoints.down("md"));
@@ -180,19 +182,15 @@ export default function LoggedOutLocationHubBox({ headline, isLocationHub, locat
       </HeadlineContainer>
     );
   }
-  const router = useRouter();
-  const subHub = router.query?.subHub;
-  const parentHub = router.query?.hubUrl;
-
   return (
     <Root $isNarrowScreen={isNarrowScreen}>
       <ContentContainer $isLocationHub={isLocationHub} $isNarrowScreen={isNarrowScreen}>
         <Headline />
         <LowerBoxWrapper>
           <Typography component="p">
-            {(texts as any)[(subHub ? (subHub as string) : (parentHub as string)) + "_welcometext"]}
+            {(texts as any)[(subHubSegment || hubUrl) + "_welcometext"]}
           </Typography>
-          {!subHub && (
+          {!subHubSegment && (
             <AdvantagesBox>
               {REASONS_TO_JOIN.map((r) => (
                 <ReasonToJoin reason={r} key={r.text} />

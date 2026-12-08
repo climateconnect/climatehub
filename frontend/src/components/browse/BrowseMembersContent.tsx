@@ -16,10 +16,10 @@ export default function BrowseMembersContent(props: Props) {
       filterChoices={props.filterChoices}
       initialLocationFilter={props.initialLocationFilter}
       customSearchBarLabels={props.customSearchBarLabels}
-      renderItems={({ items, hasMore, isFetchingMoreData, handleLoadMoreData, hubUrl }) => (
+      renderItems={({ items, hasMore, isFetchingMoreData, handleLoadMoreData, browseHubSlug }) => (
         <ProfilePreviews
           hasMore={hasMore}
-          loadFunc={() => handleLoadMoreData(hubUrl)}
+          loadFunc={() => handleLoadMoreData(browseHubSlug)}
           profiles={items}
           showAdditionalInfo
           parentHandlesGridItems
