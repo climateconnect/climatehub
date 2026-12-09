@@ -1292,6 +1292,10 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       en: "Respond",
       de: "Antworten",
     },
+    go_to_join_request_chat: {
+      en: "Go to chat",
+      de: "Zum Chat",
+    },
     join_request_conversation_started: {
       en: "Conversation started",
       de: "Gespräch gestartet",
@@ -1302,7 +1306,7 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
     },
     join_request_detail_title: {
       en: "Join request",
-      de: "Beitrittsanfrage",
+      de: "Mitmachanfrage",
     },
     join_request_requested_on: {
       en: "Requested",
@@ -1350,19 +1354,19 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
     },
     join_request_not_found: {
       en: "This join request could not be found.",
-      de: "Diese Beitrittsanfrage wurde nicht gefunden.",
+      de: "Diese Mitmachanfrage wurde nicht gefunden.",
     },
     join_request_no_permission: {
       en: "You don't have permission to view this join request.",
-      de: "Du hast keine Berechtigung, diese Beitrittsanfrage zu sehen.",
+      de: "Du hast keine Berechtigung, diese Mitmachanfrage zu sehen.",
     },
     join_request_please_log_in: {
       en: "Please log in to view this join request.",
-      de: "Bitte melde dich an, um diese Beitrittsanfrage zu sehen.",
+      de: "Bitte melde dich an, um diese Mitmachanfrage zu sehen.",
     },
     join_request_load_error: {
       en: "The join request could not be loaded.",
-      de: "Die Beitrittsanfrage konnte nicht geladen werden.",
+      de: "Die Mitmachanfrage konnte nicht geladen werden.",
     },
     join_request_loading: {
       en: "Loading",
@@ -1378,7 +1382,7 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
     },
     open_join_requests_title: {
       en: "Open join requests",
-      de: "Offene Beitrittsanfragen",
+      de: "Offene Mitmachanfragen",
     },
     open_join_requests_view: {
       en: "View",
@@ -1400,9 +1404,13 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       en: "Only project admins can view join requests.",
       de: "Nur Projektadministratoren können sehen, wer mitmachen möchte.",
     },
+    join_team: {
+      en: "Join team",
+      de: "Beim Team mitmachen",
+    },
     join_request_dialog_title: {
       en: "Join request",
-      de: "Beitrittsanfrage",
+      de: "Mitmachanfrage",
     },
     join_request_dialog_explanation: {
       en:

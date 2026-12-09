@@ -19,8 +19,14 @@ import { JOIN_REQUESTS_CHANGED_EVENT } from "../../../public/lib/joinRequestOper
 import { getMembershipRequests } from "../../../public/lib/projectOperations";
 import JoinRequestDetailDialog from "./JoinRequestDetailDialog";
 import OpenJoinRequestsList, { OpenJoinRequest } from "./OpenJoinRequestsList";
+import JoinButton, { showJoinButton } from "./Buttons/JoinButton";
 
 const EditButton = styled(Button)(({ theme }) => ({
+  float: "right",
+  marginBottom: theme.spacing(1),
+}));
+
+const StyledJoinButton = styled(JoinButton)(({ theme }) => ({
   float: "right",
   marginBottom: theme.spacing(1),
 }));
@@ -59,7 +65,13 @@ function getTeamWithAdditionalInfo(team, texts) {
   });
 }
 
-export default function TeamContent({ project, handleReadNotifications, onMembersRefreshed }: any) {
+export default function TeamContent({
+  project,
+  handleReadNotifications,
+  onMembersRefreshed,
+  handleSendProjectJoinRequest,
+  requestedToJoinProject,
+}: any) {
   const { user, locale } = useContext(UserContext);
   const { hubUrl } = useContext(HubContext);
   const texts = getTexts({ page: "project", locale: locale });
@@ -130,6 +142,15 @@ export default function TeamContent({ project, handleReadNotifications, onMember
       onDecided={handleDecided}
     />
   ) : null;
+
+  const joinButton =
+    handleSendProjectJoinRequest && showJoinButton(project, user) ? (
+      <StyledJoinButton
+        handleSendProjectJoinRequest={handleSendProjectJoinRequest}
+        requestedToJoin={requestedToJoinProject}
+      />
+    ) : null;
+
   useEffect(() => {
     const readNotifications = async () => {
       try {
@@ -144,7 +165,12 @@ export default function TeamContent({ project, handleReadNotifications, onMember
 
   // Not logged in
   if (!user) {
-    return <LoginNudge whatToDo={texts.to_see_this_projects_team_members} />;
+    return (
+      <>
+        {joinButton}
+        <LoginNudge whatToDo={texts.to_see_this_projects_team_members} />
+      </>
+    );
   }
 
   // TODO: admin access, review members
@@ -152,6 +178,7 @@ export default function TeamContent({ project, handleReadNotifications, onMember
     return (
       <>
         {dialog}
+        {joinButton}
         {joinRequestsEnabled && isAdmin && (
           <OpenJoinRequestsList requests={openRequests} onSelect={setJoinRequestParam} />
         )}

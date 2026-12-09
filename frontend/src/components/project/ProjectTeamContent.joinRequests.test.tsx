@@ -128,3 +128,46 @@ describe("ProjectTeamContent join requests", () => {
     window.removeEventListener("join-requests-changed", changed);
   });
 });
+
+describe("ProjectTeamContent join button", () => {
+  const renderWithJoin = (user, projectOverrides = {}) =>
+    render(
+      <ThemeProvider theme={theme}>
+        <UserContext.Provider value={{ locale: "en", user } as any}>
+          <ProjectTeamContent
+            project={{ ...project(ROLE_TYPES.all_type), ...projectOverrides }}
+            handleReadNotifications={jest.fn()}
+            handleSendProjectJoinRequest={jest.fn()}
+            requestedToJoinProject={false}
+          />
+        </UserContext.Provider>
+      </ThemeProvider>
+    );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery = {};
+    setToggle(false);
+    (getMembershipRequests as jest.Mock).mockResolvedValue([]);
+  });
+
+  it("shows the button to logged-in users who are not on the team", () => {
+    renderWithJoin({ id: 2 });
+    expect(screen.getByRole("button", { name: "Join team" })).toBeInTheDocument();
+  });
+
+  it("shows the button to logged-out users", () => {
+    renderWithJoin(null);
+    expect(screen.getByRole("button", { name: "Join team" })).toBeInTheDocument();
+  });
+
+  it("hides the button for team members", () => {
+    renderWithJoin({ id: 1 });
+    expect(screen.queryByRole("button", { name: "Join team" })).not.toBeInTheDocument();
+  });
+
+  it("hides the button on events", () => {
+    renderWithJoin({ id: 2 }, { project_type: { type_id: "event" } });
+    expect(screen.queryByRole("button", { name: "Join team" })).not.toBeInTheDocument();
+  });
+});

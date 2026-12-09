@@ -52,5 +52,5 @@ With the toggle off the list and the `join_request` param are ignored, and `show
 ## Admin responds to a request (issue #2311, backend ready; UI pending #2310)
 
 1. An admin clicks **Respond** on a join request → `POST /api/projects/<url_slug>/request_membership/<request_id>/respond/`.
-2. First call creates a group chat (requester + all project admins) and seeds it with the requester's message; later calls (by any admin) return the same chat and add the caller as participant.
+2. First call creates a group chat (requester + all project admins) and seeds it with the requester's message (if there is none, the first message sent in the chat carries the join request reference); later calls (by any admin) return the same chat and add the caller as participant.
 3. The admin lands in that chat; the requests list returns `response_chat_uuid` so the UI can show a "Conversation started" indicator.

@@ -311,7 +311,9 @@ export default function JoinRequestDetailDialog({
                 onClick={handleRespond}
                 startIcon={responding ? <CircularProgress size={14} /> : undefined}
               >
-                {texts.respond_to_join_request}
+                {request.response_chat_uuid
+                  ? texts.go_to_join_request_chat
+                  : texts.respond_to_join_request}
               </RespondButton>
             )}
             {!decided && (

@@ -193,7 +193,7 @@
   },
   "chat_message_origin_membership_request": {
     "en": "via join request for {project_name}",
-    "de": "über die Beitrittsanfrage für {project_name}"
+    "de": "über die Mitmachanfrage für {project_name}"
   },
   "close_chat": {
     "en": "Close chat",

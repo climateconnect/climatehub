@@ -15,7 +15,7 @@ import getTexts from "../../../../public/texts/texts";
 import { getMembershipRequests } from "../../../../public/lib/projectOperations";
 import ProjectRequestersDialog from "../../dialogs/ProjectRequestersDialog";
 import { getLocalePrefix } from "../../../../public/lib/apiOperations";
-import JoinButton from "./JoinButton";
+import JoinButton, { showJoinButton } from "./JoinButton";
 import theme from "../../../themes/theme";
 import EditEventRegistrationModal from "../EditEventRegistrationModal";
 import { JOIN_REQUESTS_CHANGED_EVENT } from "../../../../public/lib/joinRequestOperations";
@@ -257,15 +257,13 @@ export default function ProjectContentSideButtons({
 
       {/* If the user is an admin on the project, or is already part
         of the project (has read only permissions), then we don't want to show the membership request button. */}
-      {!hasAdminPermissions &&
-        project.project_type.type_id !== "event" &&
-        !(user_permission && [ROLE_TYPES.read_only_type].includes(user_permission)) && (
-          <StyledJoinButton
-            handleSendProjectJoinRequest={handleSendProjectJoinRequest}
-            requestedToJoin={requestedToJoinProject}
-            hasAdminPermissions={hasAdminPermissions}
-          />
-        )}
+      {showJoinButton(project, user) && (
+        <StyledJoinButton
+          handleSendProjectJoinRequest={handleSendProjectJoinRequest}
+          requestedToJoin={requestedToJoinProject}
+          hasAdminPermissions={hasAdminPermissions}
+        />
+      )}
 
       {/* Only present dialog if button has been clicked! */}
       <ProjectRequestersDialog

@@ -137,6 +137,6 @@ describe("Message membership request origin chip", () => {
   it("renders German wording", async () => {
     renderMessage(membershipRequestOrigin(), "de");
     await waitFor(() => expect(screen.getByText("Solar Roofs")).toBeInTheDocument());
-    expect(screen.getByText(/über die Beitrittsanfrage für/)).toBeInTheDocument();
+    expect(screen.getByText(/über die Mitmachanfrage für/)).toBeInTheDocument();
   });
 });
