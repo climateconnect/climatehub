@@ -1,6 +1,6 @@
 /**
  * Configuration for Wasseraktionswochen special event page
- * Note: JS file so that next.config.js can import it
+ * Note: plain JS (CommonJS) module
  */
 
 const WASSERAKTIONSWOCHEN_PARENT_SLUG = "wasseraktionswochen-143-2932026";

@@ -21,6 +21,7 @@ import { HubContext } from "../../../src/components/context/HubContext";
 import { parseData } from "../../../public/lib/parsingOperations";
 import {
   WASSERAKTIONSWOCHEN_PARENT_SLUG,
+  getWasseraktionswochenUrl,
   isWasseraktionswochenEnabled,
 } from "../../../public/data/wasseraktionswochen_config.js";
 
@@ -74,6 +75,15 @@ const parseComments = (comments) => {
 };
 
 export async function getServerSideProps(ctx) {
+  // The parent event has its own landing page. This redirect must live here and not in
+  // next.config.js: a config redirect on the /_next/data route makes client-side
+  // navigation (e.g. from browse) render this page without props.
+  if (isWasseraktionswochenEnabled() && ctx.query.projectId === WASSERAKTIONSWOCHEN_PARENT_SLUG) {
+    return {
+      redirect: { destination: getWasseraktionswochenUrl(ctx.locale), permanent: false },
+    };
+  }
+
   const { auth_token } = ctx.req.cookies;
   const projectUrl = encodeURI(ctx?.query?.projectId);
   // Updated to ensure `hubUrl` is only encoded if `ctx.query.hub` is defined and not null.
