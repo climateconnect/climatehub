@@ -277,3 +277,45 @@ class TestJoinRequestResponseChat(APITestCase):
             {"origin_membership_request_id": self.join_request.id},
         )
         self.assertEqual(result, (ORIGIN_TYPE_MEMBERSHIP_REQUEST, self.join_request.id))
+
+    def _send(self, user, chat):
+        self.client.force_authenticate(user)
+        with (
+            patch("chat_messages.views.message_views.create_email_notification"),
+            patch("chat_messages.views.message_views.create_user_notification"),
+        ):
+            return self.client.post(
+                reverse(
+                    "chat_messages:send-chat-message-api",
+                    kwargs={"chat_uuid": str(chat.chat_uuid)},
+                ),
+                {"message_content": "Hi, thanks for your request " * 3},
+                format="json",
+            )
+
+    def test_first_message_in_unseeded_chat_gets_request_origin(self):
+        self.join_request.message = ""
+        self.join_request.save()
+        self.client.force_authenticate(self.admin)
+        self._respond()
+        self.join_request.refresh_from_db()
+        chat = self.join_request.response_chat
+        self.assertEqual(self._send(self.admin, chat).status_code, 201)
+        self.assertEqual(self._send(self.requester, chat).status_code, 201)
+        first, second = Message.objects.filter(message_participant=chat).order_by("id")
+        self.assertEqual(first.sender, self.admin)
+        self.assertEqual(first.origin_type, ORIGIN_TYPE_MEMBERSHIP_REQUEST)
+        self.assertEqual(first.origin_id, self.join_request.id)
+        self.assertEqual(second.origin_type, "")
+        self.assertIsNone(second.origin_id)
+
+    def test_reply_in_seeded_chat_gets_no_origin(self):
+        self.client.force_authenticate(self.admin)
+        self._respond()
+        self.join_request.refresh_from_db()
+        chat = self.join_request.response_chat
+        self.assertEqual(self._send(self.admin, chat).status_code, 201)
+        reply = Message.objects.filter(message_participant=chat).latest("id")
+        self.assertEqual(reply.sender, self.admin)
+        self.assertEqual(reply.origin_type, "")
+        self.assertIsNone(reply.origin_id)

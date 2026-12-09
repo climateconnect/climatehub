@@ -34,6 +34,11 @@ const openDialog = () => fireEvent.click(screen.getByRole("button", { name: /joi
 describe("JoinButton with confirmation toggle on", () => {
   beforeEach(() => setToggle(true));
 
+  it("is labelled 'Join team'", () => {
+    renderButton(jest.fn());
+    expect(screen.getByRole("button", { name: "Join team" })).toBeInTheDocument();
+  });
+
   it("opens the dialog on click and sends nothing", () => {
     const handler = jest.fn();
     renderButton(handler);

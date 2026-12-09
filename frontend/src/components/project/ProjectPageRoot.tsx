@@ -131,7 +131,7 @@ export default function ProjectPageRoot({
   const token = cookies.get("auth_token");
   const tabContentRef = useRef(null);
   const tabContentContainerSpaceToRight = ElementSpaceToRight({ el: tabContentRef.current });
-  const { locale, pathName, user, ReactGA } = useContext(UserContext);
+  const { locale, user, ReactGA } = useContext(UserContext);
   const texts = getTexts({
     locale: locale,
     page: "project",
@@ -359,19 +359,12 @@ export default function ProjectPageRoot({
       });
       return false;
     }
-    // Get the actual project name from the URL, removing any query params
-    // and projects/ prefix. For example,
-    // "/projects/Anotherproject6?projectId=Anotherproject6" -> "Anotherproject6"
-    const projectName = pathName.split("/")[2].split("?")[0];
-    // Also strip any trailing '#' too.
-    const strippedProjectName = projectName.endsWith("#") ? projectName.slice(0, -1) : projectName;
-
     const token = cookies.get("auth_token");
 
     try {
       await apiRequest({
         method: "post",
-        url: `/api/projects/${strippedProjectName}/request_membership/${user.url_slug}/`,
+        url: `/api/projects/${project.url_slug}/request_membership/${user.url_slug}/`,
         payload: {
           // Without a message (legacy flow, toggle off) an empty message is sent
           message: message ?? "",
@@ -801,6 +794,8 @@ export default function ProjectPageRoot({
             project={project}
             handleReadNotifications={handleReadNotifications}
             onMembersRefreshed={onMembersRefreshed}
+            handleSendProjectJoinRequest={handleSendProjectJoinRequest}
+            requestedToJoinProject={requestedToJoinProject}
           />
         </TabContent>
 

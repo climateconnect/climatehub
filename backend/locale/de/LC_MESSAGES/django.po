@@ -38,4 +38,4 @@ msgstr "Organisation erfolgreich bearbeitet"
 #: organization/utility/requests.py
 #, python-format
 msgid "Join request for %(project_name)s"
-msgstr "Beitrittsanfrage für %(project_name)s"
+msgstr "Mitmachanfrage für %(project_name)s"

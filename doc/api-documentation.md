@@ -1366,7 +1366,7 @@ Response: `{ id, user_profile, message, requested_at, request_status, decided_at
 
 `POST /api/projects/<url_slug>/request_membership/<request_id>/respond/` (project admins: role `ALL_TYPE`/`READ_WRITE_TYPE`)
 
-Gets or creates the one shared group chat ("Join request for <project>") between the requester and all project admins; stored in `MembershipRequests.response_chat`. On creation the requester's message becomes the first message (sender = requester, `origin_type="membership_request"`). If the chat exists, the caller is (re-)added as participant.
+Gets or creates the one shared group chat ("Join request for <project>") between the requester and all project admins; stored in `MembershipRequests.response_chat`. On creation the requester's message becomes the first message (sender = requester, `origin_type="membership_request"`). If the request has no message, the chat starts empty and the first message sent in it (by anyone) gets that origin instead. If the chat exists, the caller is (re-)added as participant.
 
 - `200 {"chat_uuid": "<uuid>", "created": true|false}`
 - `403` not an admin, or chat-start rate limit hit (only when a new chat must be created; body `{"message": ...}`)

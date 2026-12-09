@@ -220,6 +220,8 @@ describe("JoinRequestDetailDialog", () => {
       });
       renderDialog();
       expect(await screen.findByText("Conversation started")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Go to chat" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Respond" })).not.toBeInTheDocument();
     });
 
     it("renders no button when the toggle is off or the viewer is not an admin", async () => {
