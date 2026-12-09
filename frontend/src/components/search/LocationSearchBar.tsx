@@ -1,17 +1,32 @@
-import { TextField, TextFieldProps } from "@mui/material";
+import { FormHelperText, TextField, TextFieldProps, Typography } from "@mui/material";
 import Autocomplete from "@mui/material/Autocomplete";
 import { styled } from "@mui/material/styles";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import axios from "axios";
 import { debounce } from "lodash";
-import React, { Fragment, useContext, useEffect, useMemo, useState } from "react";
+import React, {
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import Cookies from "universal-cookie";
 import { apiRequest } from "../../../public/lib/apiOperations";
 import {
+  getAutocompleteSimpleName,
   getDisplayLocationFromLocation,
   getDisplayLocationFromExactLocation,
+  isAutocompleteResult,
   isExactLocation,
+  parseLocation,
 } from "../../../public/lib/locationOperations";
 import getTexts from "../../../public/texts/texts";
 import UserContext from "../context/UserContext";
+import { HubContext } from "../context/HubContext";
 import { useFeatureToggles } from "../featureToggle";
 import { getLocaleHeader } from "../../utils/locationUtils";
 
@@ -41,6 +56,46 @@ const AdditionalInfosField = styled(TextField)(({ theme }) => ({
   marginTop: theme.spacing(2),
 }));
 
+// "Outside the hub" info text: styled like a field's helper text (the
+// "subtitle" under form fields), led by a small "!" as a very light warning.
+const OutsideHubInfo = styled(FormHelperText)(({ theme }) => ({
+  display: "flex",
+  alignItems: "flex-start",
+  gap: theme.spacing(0.5),
+  marginLeft: theme.spacing(1.75),
+  marginRight: theme.spacing(1.75),
+}));
+
+const OutsideHubInfoIcon = styled(ErrorOutlineIcon)({
+  fontSize: "1.25em",
+  flexShrink: 0,
+  color: "inherit",
+});
+
+/**
+ * How a hub affects the location search (spec §3):
+ * - "filter": hub browse/event filters. In a location hub the search is
+ *   restricted to the hub area, in the Perth hub to the UK.
+ * - "entity": create/edit of projects, events, ideas, organizations. Never
+ *   restricted to a location hub's area (Perth: UK only); shows an info text
+ *   when the chosen location is outside the location hub.
+ * - "personal": signup, edit profile. No restriction at all.
+ */
+export type LocationContext = "filter" | "entity" | "personal";
+
+/** The saved entity an edit page shows, for the info text on page load. */
+export type LocationCoverageEntity = {
+  type: "project" | "organization";
+  slug: string;
+};
+
+const LOCATION_HUB_TYPE = "location hub";
+
+//Hubs whose location search is restricted to a whole country (spec §3.2).
+const HUB_COUNTRY_RESTRICTIONS = {
+  perth: "gb",
+};
+
 type Props = {
   label?: any;
   required?: boolean;
@@ -63,7 +118,8 @@ type Props = {
   onChangeAdditionalInfoText?;
   enableAdditionalInfo?: boolean;
   hideHelperText?: boolean;
-  filterMode?: boolean;
+  locationContext?: LocationContext;
+  coverageEntity?: LocationCoverageEntity;
   color?: TextFieldProps["color"];
   // Optional minimum width (px) of the options dropdown. By default it is as
   // wide as the input; in narrow places (e.g. the event calendar sidebar) a
@@ -93,23 +149,39 @@ export default function LocationSearchBar({
   additionalInfoText,
   onChangeAdditionalInfoText,
   enableAdditionalInfo,
-  filterMode = false, //Are we filtering any content by this location?
+  locationContext = "personal",
+  coverageEntity,
   color,
   popperMinWidth,
 }: Props) {
   const { locale, hubUrl } = useContext(UserContext);
+  const { hubData } = useContext(HubContext);
   const { isEnabled, isLoading: togglesLoading } = useFeatureToggles();
   // Fallback false: the backend proxy path (Redis cache + Celery lookup queue +
   // LocationIQ) is opt-in. If the toggle can't be read we use the direct
   // Nominatim call that ran on master for years.
   // See doc/spec/20260804_1202_locationiq_feature_toggle_and_result_caching.md.
   const useAutocompleteProxy = isEnabled("LOCATIONIQ_AUTOCOMPLETE", false);
-  const texts = getTexts({ page: "filter_and_search", locale: locale });
+  // Real LocationIQ /autocomplete (two-line options, no client-side filtering,
+  // hub handling by locationContext). Only meaningful on the proxy path.
+  // See doc/spec/20261124_1205_issue_2245_locationiq_real_autocomplete.md.
+  const useRealAutocomplete =
+    useAutocompleteProxy && isEnabled("LOCATIONIQ_REAL_AUTOCOMPLETE", false);
+  const hubName = hubData?.name || hubUrl;
+  const texts = getTexts({ page: "filter_and_search", locale: locale, hubName: hubName });
+  // A location hub, or a sub-hub of one: its lists only show entities inside
+  // the hub area (the backend decides the details).
+  const isInLocationHub =
+    !!hubUrl &&
+    (hubData?.hub_type === LOCATION_HUB_TYPE ||
+      hubData?.parent_hub?.hub_type === LOCATION_HUB_TYPE);
   const getValue = (newValue, inputValue) => {
     if (!newValue) {
       return inputValue ? inputValue : "";
     } else if (typeof newValue === "object") {
-      if (enableExactLocation) {
+      if (isAutocompleteResult(newValue)) {
+        return newValue.simple_name ?? getAutocompleteSimpleName(newValue) ?? "";
+      } else if (enableExactLocation) {
         return getDisplayLocationFromExactLocation(newValue).name ?? "";
       } else {
         return newValue.simple_name ?? newValue.name ?? "";
@@ -119,7 +191,7 @@ export default function LocationSearchBar({
     }
   };
 
-  const [options, setOptions] = useState<{ simple_name: string }[]>([]);
+  const [options, setOptions] = useState<any[]>([]);
   // If no 'open' prop is passed to the component, the component handles its 'open' state with this internal state
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
@@ -145,14 +217,23 @@ export default function LocationSearchBar({
   // interval or after the component is gone. In practice the toggle resolves at
   // app mount, before anyone has typed three characters.
   useEffect(() => () => setSearchValueDebounced.cancel(), [setSearchValueDebounced]);
-  const HUB_COUNTRY_RESTRICTIONS = {
-    perth: "gb",
-  };
   //For some locations the official name differs from the "word of mouth name".
   //If people type in the "word of mouth name" we will instead look for the official name
   const ALIAS_FOR_SEARCH = {
     perthshire: "Perth and Kinross",
   };
+
+  // Hub handling of the real autocomplete (spec §3). Only hub filters send
+  // `hub`, so create/edit and personal forms are never limited to a hub area.
+  const sendsHubParam = useRealAutocomplete && locationContext === "filter" && !!hubUrl;
+  // Perth's UK restriction: filters and entity forms. On the legacy paths it
+  // applies everywhere, as it always did.
+  const countryRestriction =
+    useRealAutocomplete && locationContext === "personal"
+      ? undefined
+      : HUB_COUNTRY_RESTRICTIONS[hubUrl];
+  // "Global" isn't offered while the search is restricted to an area.
+  const isRestrictedSearch = (sendsHubParam && isInLocationHub) || !!countryRestriction;
 
   useEffect(() => {
     let active = true;
@@ -163,8 +244,59 @@ export default function LocationSearchBar({
         pollTimeoutId = setTimeout(resolve, ms);
       });
 
+    const globalOption = {
+      simple_name: "Global",
+      name: "Global",
+      type: "global",
+      added_manually: "true",
+      city: "",
+      country: "Global",
+      state: "",
+      place_id: 1,
+      osm_id: -1,
+      osm_type: "relation",
+      class: "global",
+      osm_class: "global",
+      osm_class_type: "global",
+      lon: -1,
+      lat: -1,
+    };
+
+    const toOption = (option, simpleName: string) => ({
+      ...option,
+      // Nominatim returns "class" but our app uses "osm_class" consistently.
+      // Same with "type" and "osm_class_type".
+      osm_class: option.osm_class ?? option.class,
+      osm_class_type: option.osm_class_type ?? option.type,
+      simple_name: simpleName,
+      key: `${option.osm_id || "na"}-${option.osm_type}-${
+        option.osm_class ?? option.class ?? "na"
+      }`,
+    });
+
+    /**
+     * Real autocomplete results: shown as they come, in upstream order. No
+     * importance/class filtering and no name-based de-duplication — LocationIQ
+     * already matched by prefix, excluded unwanted types and deduped.
+     */
+    const processAutocompleteData = (rawData) => {
+      const data = [...rawData];
+      if (!isRestrictedSearch && "global".includes(searchValue.toLowerCase())) {
+        data.push(globalOption);
+      }
+      setOptions(data.map((option) => toOption(option, getAutocompleteSimpleName(option))));
+      setLoading(false);
+    };
+
     const processResponseData = (rawData) => {
       if (!active) return;
+      // Render by what the backend sent, not only by our own view of the
+      // toggle: a stale toggle state must not run autocomplete results through
+      // the legacy filters (or the other way round).
+      if (rawData.some(isAutocompleteResult) || (useRealAutocomplete && rawData.length === 0)) {
+        processAutocompleteData(rawData);
+        return;
+      }
       const bannedClasses = [
         "tourism",
         "railway",
@@ -177,25 +309,7 @@ export default function LocationSearchBar({
         "aeroway",
         "historic",
       ];
-      const additionalOptions = [
-        {
-          simple_name: "Global",
-          name: "Global",
-          type: "global",
-          added_manually: "true",
-          city: "",
-          country: "Global",
-          state: "",
-          place_id: 1,
-          osm_id: -1,
-          osm_type: "relation",
-          class: "global",
-          osm_class: "global",
-          osm_class_type: "global",
-          lon: -1,
-          lat: -1,
-        },
-      ];
+      const additionalOptions = [globalOption];
       const bannedTypes = [
         "claimed_administrative",
         "isolated_dwelling",
@@ -220,11 +334,7 @@ export default function LocationSearchBar({
         filteredData.length > 0
           ? filteredData
           : rawData.slice(0, 2).filter((o) => {
-              if (filterMode && o.type === "postcode") {
-                return false;
-              } else {
-                return enableExactLocation || !bannedClasses.includes(o.class);
-              }
+              return enableExactLocation || !bannedClasses.includes(o.class);
             });
       for (const option of additionalOptions) {
         if (option.simple_name.toLowerCase().includes(searchValue.toLowerCase())) {
@@ -240,17 +350,9 @@ export default function LocationSearchBar({
         return getDisplayLocationFromExactLocation(location).name;
       };
 
-      const options = data.map((option) => ({
-        ...option,
-        // Nominatim returns "class" but our app uses "osm_class" consistently.
-        // Same with "type" and "osm_class_type".
-        osm_class: option.osm_class ?? option.class,
-        osm_class_type: option.osm_class_type ?? option.type,
-        simple_name: getSimpleName(option, enableExactLocation),
-        key: `${option.osm_id || "na"}-${option.osm_type}-${
-          option.osm_class ?? option.class ?? "na"
-        }`,
-      }));
+      const options = data.map((option) =>
+        toOption(option, getSimpleName(option, enableExactLocation))
+      );
       setOptions(getOptionsWithoutRedundancies(options));
       setLoading(false);
     };
@@ -262,10 +364,7 @@ export default function LocationSearchBar({
         ? ALIAS_FOR_SEARCH[searchValue.toLowerCase()]
         : searchValue;
 
-    const getCountryRestriction = () =>
-      Object.keys(HUB_COUNTRY_RESTRICTIONS).includes(hubUrl)
-        ? HUB_COUNTRY_RESTRICTIONS[hubUrl]
-        : undefined;
+    const getCountryRestriction = () => countryRestriction;
 
     /**
      * LOCATIONIQ_AUTOCOMPLETE off: call Nominatim straight from the browser,
@@ -307,6 +406,13 @@ export default function LocationSearchBar({
       const countrycodes = getCountryRestriction();
       if (countrycodes) {
         url += "&countrycodes=" + countrycodes;
+      }
+      if (useRealAutocomplete) {
+        // Names in the language the user has selected, not the browser's.
+        url += "&accept-language=" + encodeURIComponent(locale);
+        if (sendsHubParam) {
+          url += "&hub=" + encodeURIComponent(hubUrl);
+        }
       }
 
       let attempt = 0;
@@ -360,7 +466,17 @@ export default function LocationSearchBar({
       active = false;
       if (pollTimeoutId) clearTimeout(pollTimeoutId);
     };
-  }, [searchValue, locale, hubUrl, useAutocompleteProxy, togglesLoading]);
+  }, [
+    searchValue,
+    locale,
+    hubUrl,
+    useAutocompleteProxy,
+    togglesLoading,
+    useRealAutocomplete,
+    sendsHubParam,
+    countryRestriction,
+    isRestrictedSearch,
+  ]);
 
   const getOptionsWithoutRedundancies = (options) => {
     //For the classes_without_hierarchy we simply return the first element if there is a redundancy
@@ -392,6 +508,66 @@ export default function LocationSearchBar({
     });
   };
 
+  // ---- "Outside the hub" info text (spec §3.3) -------------------------
+  // Only in create/edit forms opened from a location hub; never on view pages
+  // (they don't render this component) and never for a disabled field.
+  const coverageEnabled =
+    useRealAutocomplete && locationContext === "entity" && isInLocationHub && !disabled;
+  const [isOutsideHub, setIsOutsideHub] = useState(false);
+  // Answers for an earlier selection must not overwrite a later one.
+  const coverageRequestId = useRef(0);
+  const outsideHubInfoId = useId();
+
+  const clearCoverage = useCallback(() => {
+    coverageRequestId.current += 1;
+    setIsOutsideHub(false);
+  }, []);
+
+  const checkCoverage = useCallback(
+    async (payload) => {
+      coverageRequestId.current += 1;
+      const requestId = coverageRequestId.current;
+      setIsOutsideHub(false);
+      try {
+        const response = await apiRequest({
+          method: "post",
+          url: `/api/hubs/${encodeURIComponent(hubUrl)}/location_coverage/`,
+          payload: payload,
+          token: new Cookies().get("auth_token"),
+          locale: locale,
+        });
+        if (requestId !== coverageRequestId.current) return;
+        setIsOutsideHub(!!response?.data?.applies && response?.data?.covered === false);
+      } catch (e) {
+        // Purely informational: on failure show nothing rather than an error.
+        if (requestId === coverageRequestId.current) setIsOutsideHub(false);
+        console.warn("Could not check whether the location is inside the hub", e);
+      }
+    },
+    [hubUrl, locale]
+  );
+
+  // On mount (e.g. an edit page, or returning to a step of the share flow):
+  // check the location that is already chosen.
+  useEffect(() => {
+    if (!coverageEnabled) return;
+    const initial = value ?? initialValue;
+    if (initial && typeof initial === "object" && (initial.osm_id || initial.added_manually)) {
+      checkCoverage(parseLocation(initial));
+    } else if (coverageEntity?.slug && typeof initial === "string" && initial) {
+      // Edit APIs only return the saved location's name; let the backend look
+      // the location up from the entity.
+      checkCoverage({ entity_type: coverageEntity.type, entity_slug: coverageEntity.slug });
+    }
+    // Only for the location present when the form opens; later selections
+    // are checked in handleChange.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coverageEnabled, coverageEntity?.type, coverageEntity?.slug]);
+
+  useEffect(() => {
+    if (value === "") clearCoverage();
+  }, [value, clearCoverage]);
+
   const handleClose = () => {
     setOpen(false);
   };
@@ -403,14 +579,34 @@ export default function LocationSearchBar({
 
   const renderSearchOption = (props, option) => {
     const { key, ...optionProps } = props;
+    // Real autocomplete: the place on the first line, its context (district,
+    // state, country) on the second, so same-named places can be told apart.
+    if (isAutocompleteResult(option)) {
+      return (
+        <li key={option.key ?? key} {...optionProps}>
+          <div>
+            <Typography component="span" variant="body1" display="block">
+              {option.display_place || option.simple_name}
+            </Typography>
+            {option.display_address && (
+              <Typography component="span" variant="body2" color="text.secondary" display="block">
+                {option.display_address}
+              </Typography>
+            )}
+          </div>
+        </li>
+      );
+    }
     return (
-      <li key={key} {...optionProps}>
-        {option}
+      <li key={option.key ?? key} {...optionProps}>
+        {option.simple_name}
       </li>
     );
   };
 
   const handleInputChange = (event) => {
+    // The chosen location is being replaced, so its info text no longer applies.
+    clearCoverage();
     if (!loading) setLoading(true);
     if (options?.length > 0) setOptions([]);
     if ((event.target.value || event.target.value === "") && onChange) {
@@ -426,14 +622,24 @@ export default function LocationSearchBar({
     }
   };
 
-  const handleChange = (event, value, reason) => {
-    if (reason === "selectOption") {
-      setInputValue(value);
+  // Options are the location objects themselves, so selecting one of two
+  // same-named places selects exactly that one (not the first with that name).
+  const handleChange = (event, selected, reason) => {
+    if (reason === "selectOption" && selected) {
+      setInputValue(selected.simple_name);
       if (onSelect) {
-        onSelect(options.filter((o) => o.simple_name === value)[0]);
+        onSelect(selected);
+      }
+      if (coverageEnabled) {
+        checkCoverage(parseLocation(selected));
       }
     }
   };
+
+  const getOptionLabel = (option) =>
+    typeof option === "string" ? option : option?.simple_name ?? "";
+
+  const isOptionEqualToValue = (option, selected) => option?.key === selected?.key;
 
   const handleGetOptionDisabled = (/*option*/) => {
     return false;
@@ -460,7 +666,9 @@ export default function LocationSearchBar({
         loading={loading}
         onClose={handleClose}
         onChange={handleChange}
-        options={options.map((o) => o.simple_name)}
+        options={options}
+        getOptionLabel={getOptionLabel}
+        isOptionEqualToValue={isOptionEqualToValue}
         inputValue={getValue(value, inputValue)}
         filterOptions={handleFilterOptions}
         getOptionDisabled={handleGetOptionDisabled}
@@ -490,9 +698,22 @@ export default function LocationSearchBar({
               endAdornment: <Fragment>{params.InputProps.endAdornment}</Fragment>,
               className: `${textFieldClassName}`,
             }}
+            inputProps={{
+              ...params.inputProps,
+              "aria-describedby":
+                [params.inputProps?.["aria-describedby"], isOutsideHub ? outsideHubInfoId : null]
+                  .filter(Boolean)
+                  .join(" ") || undefined,
+            }}
           />
         )}
       />
+      {isOutsideHub && (
+        <OutsideHubInfo id={outsideHubInfoId} data-testid="location-outside-hub-info">
+          <OutsideHubInfoIcon aria-hidden="true" />
+          <span>{texts.location_outside_hub_info}</span>
+        </OutsideHubInfo>
+      )}
       {enableAdditionalInfo && (
         <AdditionalInfosField
           label={texts.additional_infos_for_location}

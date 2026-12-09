@@ -113,6 +113,7 @@ export default function EnterBasicOrganizationInfo({
       values: organizationInfo,
       locationKey: "location",
       texts: texts,
+      locationContext: "entity",
     }),
     {
       required: true,

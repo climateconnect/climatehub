@@ -1064,6 +1064,38 @@ The frontend does this through `ResponsiveImage` /
 |----------|--------|---------------|-------------|
 | `/api/hubs/` | GET | No | List all hubs |
 | `/api/hubs/{hub_slug}/` | GET | No | Get hub details |
+| `/api/hubs/{hub_slug}/location_coverage/` | POST | Yes | Would an entity with this location be listed on the hub's pages? See below |
+
+#### `POST /api/hubs/{hub_slug}/location_coverage/`
+
+Drives the "outside the hub" info text under the location field of create/edit forms for projects,
+events, ideas and organizations opened from a location hub. Answers whether an entity with the given
+location would be listed on the hub's pages, using **the same predicate as the hub lists**
+(`apply_hub_filter` for projects/events, the hub branch of `ListOrganizationsAPIView` for
+organizations): same country as the hub, and the location is one of the hub's locations, or its
+centre point or polygon is covered by the hub area. Applied to the hub and, for a sub-hub, its
+parent. Never creates a `Location` row. Logic: `backend/location/hub_area.py`.
+
+- **Auth**: `IsAuthenticated`. **Throttle**: 30/min per user.
+- **Body**, one of:
+  - a location as the frontend's `parseLocation()` sends it to the save endpoints (`osm_id`,
+    `osm_type`, `osm_class`, `lat`, `lon`, `country`, `geojson`, `type`). A known location (same OSM
+    composite key) is evaluated from the DB; otherwise its geometry is built exactly as on save,
+    including the `/lookup` polygon fetch for unresolved ways/relations;
+  - `{"entity_type": "project" | "organization", "entity_slug": "<url_slug>"}` — the saved location
+    of that entity, for edit pages (their edit APIs only return the location's name).
+- **Responses**:
+
+| Status | Body | Meaning |
+|--------|------|---------|
+| `200` | `{"applies": true, "covered": true \| false}` | Location hub (or sub-hub of one): listed / not listed |
+| `200` | `{"applies": true, "covered": null}` | Entity reference without a location |
+| `200` | `{"applies": false, "covered": null}` | Neither the hub nor its parent is a location hub |
+| `400` | `{"message": "..."}` | Location without `osm_id`/`lat`/`lon`, or unknown `entity_type` |
+| `404` | `{"message": "..."}` | Unknown hub or entity |
+
+A larger area counts as listed when its stored centre point lies in the hub, because the lists
+accept either the centre point or the polygon being covered.
 
 ### Ideas
 
@@ -1077,7 +1109,7 @@ The frontend does this through `ResponsiveImage` /
 
 | Endpoint | Method | Auth Required | Description |
 |----------|--------|---------------|-------------|
-| `/api/location_autocomplete/` | GET | No | Autocomplete search (LocationIQ, Nominatim fallback) — **polling endpoint, see below** |
+| `/api/location_autocomplete/` | GET | No | Location autocomplete (LocationIQ, Nominatim fallback) — **polling endpoint, see below** |
 | `/api/get_location/` | POST | No | Resolve a saved location by OSM identifiers, creating it if unknown |
 | `/api/autocomplete_request_count/` | POST | No | Fire-and-forget counter for browser-side Nominatim calls |
 | `/api/autocomplete_stats/` | GET | Yes (staff) | Per-provider request statistics |
@@ -1101,6 +1133,18 @@ LocationIQ migration. The endpoint itself keeps working while the toggle is off 
 cached JS bundle still reach it) but never calls LocationIQ; it serves the Nominatim fallback
 instead. See `doc/spec/20260804_1202_locationiq_feature_toggle_and_result_caching.md`.
 
+**Two modes, chosen by the `LOCATIONIQ_REAL_AUTOCOMPLETE` feature toggle** (resolved once per
+request and passed to the Celery task, so a flip can't mix them up). See
+`doc/spec/20261124_1205_issue_2245_locationiq_real_autocomplete.md`.
+
+| | Toggle off (`search` mode) | Toggle on (`autocomplete` mode) |
+|---|---|---|
+| Upstream | LocationIQ `/v1/search` (Nominatim-compatible) | LocationIQ `/v1/autocomplete` (prefix matching) with `limit=10`, `dedupe=1`, `normalizecity=1`, a single-code `accept-language`, and `tag` = `LOCATIONIQ_AUTOCOMPLETE_EXCLUDED_TAGS` (terrain, water bodies, vegetation, line infrastructure) |
+| Fallback | Nominatim `/search` | Nominatim `/search`, with the same exclusion list applied and normalized to the autocomplete shape |
+| Response | raw `/search` results (`importance`, typed address keys) — the frontend filters them | normalized results, unfiltered, in upstream order (see below) |
+| `accept-language` param, `hub` param | ignored | used |
+| Cache keys | unchanged from before | separate key space (`ac|` prefix), includes the hub viewbox |
+
 **Caching.** Successful results are cached in Redis for 24 hours on a sliding TTL — every hit
 resets the 24 hours, capped at 48 hours from the first fetch, after which the entry is re-fetched.
 The cache holds at most `LOCATION_PROXY_CACHE_MAX_ENTRIES` queries (default 1000), evicting the least
@@ -1112,10 +1156,12 @@ rather than being served as an empty result all day.
 | Param | Required | Description |
 |-------|----------|-------------|
 | `q` | yes | Search text. Outside 3–200 characters the endpoint returns `[]` without doing any work. |
-| `countrycodes` | no | ISO 3166-1 alpha-2 code(s), comma-separated, to restrict results |
+| `countrycodes` | no | ISO 3166-1 alpha-2 code(s), comma-separated, to restrict results (the Perth hub sends `gb`) |
+| `accept-language` | no | `autocomplete` mode: page language (`de`/`en`), overrides the `Accept-Language` header; anything else becomes `en` |
+| `hub` | no | `autocomplete` mode: hub `url_slug`. For a location hub (or a sub-hub of one) results are restricted to the bounding box of the hub's polygons (`viewbox` + `bounded=1`). Only sent by hub **filters**; create/edit forms are never restricted. Unknown hubs and other hub types are ignored |
 
-The `Accept-Language` header selects the language of the returned names and is part of the cache
-key, so `en` and `de` results never mix.
+The language (header, or `accept-language` in `autocomplete` mode) selects the language of the
+returned names and is part of the cache key, so `en` and `de` results never mix.
 
 **Responses**
 
@@ -1129,6 +1175,13 @@ key, so `en` and `de` results never mix.
 `429` and `503` are **not errors to surface to users** — they mean "try again shortly". The
 reference client (`frontend/src/components/search/LocationSearchBar.tsx`) polls on `202` with a
 fast-first, backing-off schedule (250ms, 500ms, then 1s intervals) and gives up after ~6.75s.
+
+**`autocomplete`-mode result shape.** Every result carries `display_place` (the place's own name),
+`display_address` (its context: district, state, country — empty for countries), `class`, `type`,
+`osm_id`, `osm_type`, `lat`, `lon`, `address`, `source: "autocomplete"` (clients render by this
+marker) and a `geojson`: `{"type": "Point", "coordinates": [lon, lat]}` for nodes,
+`{"type": null, "coordinates": null}` for ways/relations ("not resolved yet" — the real polygon is
+fetched on first save). No `importance`.
 
 **Results carry geometry types, not geometry.** Each result's `geojson.coordinates` is `null` for
 anything that isn't a `Point` — polygons can be megabytes and autocomplete only ever displays

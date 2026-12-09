@@ -66,6 +66,7 @@ export default function EnterDetailledOrganizationInfo({
       )}
       <EditAccountPage
         type="organization"
+        locationContext="entity"
         account={organization}
         possibleAccountTypes={[...tagOptions]}
         infoMetadata={infoMetadata}

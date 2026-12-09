@@ -458,6 +458,14 @@ Whether the backend calls LocationIQ at all is controlled by the `LOCATIONIQ_AUT
 toggle rather than by an environment variable — see `FEATURE_TOGGLE_ENVIRONMENT` below and
 `doc/spec/20260804_1202_locationiq_feature_toggle_and_result_caching.md`.
 
+Which LocationIQ endpoint the proxy uses is controlled by the `LOCATIONIQ_REAL_AUTOCOMPLETE` feature
+toggle, again not by an environment variable: off → `LOCATIONIQ_SEARCH_URL` (`/v1/search`), on →
+`LOCATIONIQ_AUTOCOMPLETE_URL` (`/v1/autocomplete`, previously this setting pointed at `/v1/search`).
+The autocomplete request is shaped by two more code settings, `LOCATIONIQ_AUTOCOMPLETE_LIMIT` (10)
+and `LOCATIONIQ_AUTOCOMPLETE_EXCLUDED_TAGS` (OSM `class:type` pairs excluded from suggestions, sent
+as LocationIQ's `tag` parameter and also applied to the Nominatim fallback). See
+`doc/spec/20261124_1205_issue_2245_locationiq_real_autocomplete.md`.
+
 #### FEATURE_TOGGLE_ENVIRONMENT
 - **Required**: ❌ No
 - **Type**: String

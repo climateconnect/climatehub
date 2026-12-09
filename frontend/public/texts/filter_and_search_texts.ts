@@ -54,6 +54,12 @@ export default function getFilterAndSearchTexts({ filterType, hubName, locale, s
       en: "No options",
       de: "Keine Auswahlmöglichkeiten",
     },
+    // Shown under the location field of create/edit forms opened from a
+    // location hub, while the chosen location is outside that hub.
+    location_outside_hub_info: {
+      en: `This location is outside the ${hubName} ClimateHub, so your entry won't be listed on the ${hubName} hub page.`,
+      de: `Dieser Ort liegt außerhalb des ClimateHubs ${hubName}. Dein Eintrag wird deshalb nicht auf der Seite des Hubs ${hubName} angezeigt.`,
+    },
     apply_filters: {
       en: "Apply filters",
       de: "Filter anwenden",

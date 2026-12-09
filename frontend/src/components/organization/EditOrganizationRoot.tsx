@@ -330,6 +330,12 @@ export default function EditOrganizationRoot({
               loadingSecondarySubmit={loadingSaveDraft}
               allSectors={allSectors}
               type="organization"
+              locationContext="entity"
+              locationCoverageEntity={
+                organization.url_slug
+                  ? { type: "organization", slug: organization.url_slug }
+                  : undefined
+              }
               checkTranslationsRef={checkTranslationsButtonRef}
             />
             {canDeleteOrganization && (

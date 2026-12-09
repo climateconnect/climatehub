@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 from django.conf import settings
 
-from location.providers import strip_geometry
+from location.providers import MODE_AUTOCOMPLETE, MODE_SEARCH, strip_geometry
 from location.queue import (
     LOCATIONIQ_LOOKUP_KEY_PREFIX,
     LOCATIONIQ_LRU_KEY,
@@ -50,16 +50,30 @@ def _primary_language(accept_language):
     return accept_language.split(",")[0].split(";")[0].split("-")[0].strip().lower()
 
 
-def normalize_query(q, countrycodes, accept_language=""):
+# Prefix of the key body in MODE_AUTOCOMPLETE. /search and /autocomplete
+# results have different shapes, so the two modes must never read each other's
+# entries — in either direction, so flipping LOCATIONIQ_REAL_AUTOCOMPLETE back
+# and forth needs no cache flush. MODE_SEARCH keeps the unprefixed body it
+# always had, so its existing entries stay valid.
+AUTOCOMPLETE_MODE_KEY_PREFIX = "ac|"
+
+
+def normalize_query(q, countrycodes, accept_language="", mode=MODE_SEARCH, viewbox=""):
     """
     Build the cache-key body for one lookup. Everything that changes the
     *answer* has to be in here, and nothing that doesn't.
+
+    In MODE_AUTOCOMPLETE the hub `viewbox` changes the answer too. It's keyed by
+    the resolved box, not the hub slug, so hubs with the same area share entries.
     """
-    return (
+    body = (
         f"{q.strip().lower()}"
         f"|{countrycodes.strip().lower()}"
         f"|{_primary_language(accept_language)}"
     )
+    if mode != MODE_AUTOCOMPLETE:
+        return body
+    return f"{AUTOCOMPLETE_MODE_KEY_PREFIX}{body}|{viewbox}"
 
 
 def lookup_key(normalized_q):
