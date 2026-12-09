@@ -280,14 +280,18 @@ class TestJoinRequestResponseChat(APITestCase):
 
     def _send(self, user, chat):
         self.client.force_authenticate(user)
-        return self.client.post(
-            reverse(
-                "chat_messages:send-chat-message-api",
-                kwargs={"chat_uuid": str(chat.chat_uuid)},
-            ),
-            {"message_content": "Hi, thanks for your request " * 3},
-            format="json",
-        )
+        with (
+            patch("chat_messages.views.message_views.create_email_notification"),
+            patch("chat_messages.views.message_views.create_user_notification"),
+        ):
+            return self.client.post(
+                reverse(
+                    "chat_messages:send-chat-message-api",
+                    kwargs={"chat_uuid": str(chat.chat_uuid)},
+                ),
+                {"message_content": "Hi, thanks for your request " * 3},
+                format="json",
+            )
 
     def test_first_message_in_unseeded_chat_gets_request_origin(self):
         self.join_request.message = ""
