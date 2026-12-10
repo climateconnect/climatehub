@@ -268,3 +268,37 @@ describe("ProjectTeamContent marking notifications read", () => {
     expect(setNotificationsRead).not.toHaveBeenCalled();
   });
 });
+
+describe("ProjectTeamContent leave button", () => {
+  const renderWithLeave = (user, leaveProject = jest.fn()) => {
+    render(
+      <ThemeProvider theme={theme}>
+        <UserContext.Provider value={{ locale: "en", user } as any}>
+          <ProjectTeamContent
+            project={project(ROLE_TYPES.read_only_type)}
+            leaveProject={leaveProject}
+          />
+        </UserContext.Provider>
+      </ThemeProvider>
+    );
+    return leaveProject;
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery = {};
+    setToggle(false);
+    (getMembershipRequests as jest.Mock).mockResolvedValue([]);
+  });
+
+  it("lets team members leave", () => {
+    const leaveProject = renderWithLeave({ id: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Leave team" }));
+    expect(leaveProject).toHaveBeenCalled();
+  });
+
+  it("is hidden for people who are not on the team", () => {
+    renderWithLeave({ id: 2 });
+    expect(screen.queryByRole("button", { name: "Leave team" })).not.toBeInTheDocument();
+  });
+});

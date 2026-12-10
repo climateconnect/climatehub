@@ -474,9 +474,16 @@ export default function ProjectPageRoot({
           message: <span>{texts.you_have_successfully_left_the_project}</span>,
           messageType: "success",
         });
-      redirect(`/projects/${project.url_slug}`, {
-        message: texts.you_have_successfully_left_the_project,
-      });
+      // Reload the members ourselves: with only the hash differing from the current URL,
+      // Next treats the redirect as a hash change and skips the server-side reload.
+      if (resp.status === 200 && onMembersRefreshed) await onMembersRefreshed();
+      // Stay on the tab the user left from (description or team).
+      const tabHash = window.location.hash.replace("#", "") || undefined;
+      redirect(
+        `/projects/${project.url_slug}`,
+        { message: texts.you_have_successfully_left_the_project },
+        tabHash
+      );
     } catch (e) {
       console.log(e?.response?.data?.message);
       setMessage({
@@ -796,6 +803,7 @@ export default function ProjectPageRoot({
             onMembersRefreshed={onMembersRefreshed}
             handleSendProjectJoinRequest={handleSendProjectJoinRequest}
             requestedToJoinProject={requestedToJoinProject}
+            leaveProject={requestLeaveProject}
           />
         </TabContent>
 

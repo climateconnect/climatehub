@@ -26,6 +26,17 @@ const EditButton = styled(Button)(({ theme }) => ({
   marginBottom: theme.spacing(1),
 }));
 
+const LeaveButton = styled(Button)(({ theme }) => ({
+  float: "right",
+  marginBottom: theme.spacing(1),
+  marginLeft: theme.spacing(1),
+  background: theme.palette.error.main,
+  color: "white",
+  "&:hover": {
+    backgroundColor: theme.palette.error.main,
+  },
+}));
+
 const StyledJoinButton = styled(JoinButton)(({ theme }) => ({
   float: "right",
   marginBottom: theme.spacing(1),
@@ -70,6 +81,7 @@ export default function TeamContent({
   onMembersRefreshed,
   handleSendProjectJoinRequest,
   requestedToJoinProject,
+  leaveProject,
 }: any) {
   const { user, locale, notifications, setNotificationsRead, refreshNotifications } = useContext(
     UserContext
@@ -194,6 +206,11 @@ export default function TeamContent({
         )}
         {user && !!project.team.find((m) => m.id === user.id) && (
           <>
+            {leaveProject && (
+              <LeaveButton variant="contained" onClick={leaveProject}>
+                {texts.leave_project}
+              </LeaveButton>
+            )}
             {[ROLE_TYPES.all_type, ROLE_TYPES.read_write_type].includes(
               project.team.find((m) => m.id === user.id).permission
             ) && (
