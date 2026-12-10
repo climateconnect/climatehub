@@ -12,12 +12,11 @@ import ROLE_TYPES from "../../../public/data/role_types";
 
 let mockQuery: any = {};
 const mockReplace = jest.fn();
-let mockAsPath = "/projects/proj?join_request=9";
 jest.mock("next/router", () => ({
   useRouter: () => ({
     query: mockQuery,
     pathname: "/projects/[id]",
-    asPath: mockAsPath,
+    asPath: "/projects/proj",
     replace: mockReplace,
   }),
 }));
@@ -99,15 +98,29 @@ describe("ProjectTeamContent join requests", () => {
   it("removes the param and keeps the hash when the dialog is closed", async () => {
     setToggle(true);
     mockQuery = { join_request: "9" };
-    mockAsPath = "/projects/proj?foo=1&join_request=9";
-    window.location.hash = "#team";
+    window.history.replaceState(null, "", "/projects/proj?foo=1&join_request=9#team");
     renderTeam(ROLE_TYPES.all_type);
     fireEvent.click(await screen.findByText("close-dialog"));
-    expect(mockReplace).toHaveBeenCalledWith("/projects/proj?foo=1#team", undefined, {
-      shallow: true,
-      scroll: false,
-    });
-    window.location.hash = "";
+    expect(screen.queryByText("dialog-9")).not.toBeInTheDocument();
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      "/projects/proj?foo=1#team"
+    );
+    // No route change, so the page isn't reloaded or re-rendered.
+    expect(mockReplace).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("opens the dialog from the list without changing the URL", async () => {
+    setToggle(true);
+    window.history.replaceState(null, "", "/projects/proj#team");
+    renderTeam(ROLE_TYPES.all_type);
+    fireEvent.click(await screen.findByText("Alice A"));
+    expect(await screen.findByText("dialog-5")).toBeInTheDocument();
+    expect(window.location.search).toBe("");
+    expect(mockReplace).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("close-dialog"));
+    expect(screen.queryByText("dialog-5")).not.toBeInTheDocument();
+    window.history.replaceState(null, "", "/");
   });
 
   it("reloads the list and refreshes members after an approval", async () => {

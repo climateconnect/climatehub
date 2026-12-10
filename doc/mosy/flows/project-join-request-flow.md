@@ -48,7 +48,7 @@ When an admin approves or rejects a join request, the "wants to join your projec
 
 **Admin**
 1. On the project **team** tab an "Open join requests" list (`OpenJoinRequestsList`) shows open requests, newest first (avatar, name, date, message preview).
-2. Clicking a row opens `JoinRequestDetailDialog` and sets `?join_request=<id>` (shallow `router.replace`); closing removes it.
+2. Clicking a row opens `JoinRequestDetailDialog` without changing the URL. Closing it removes a `?join_request=<id>` that a link put there (`replaceUrlKeepingRouterState`, no route change), so a reload doesn't reopen it. Neither step reloads or re-renders the page.
 3. The dialog loads `GET /api/projects/<url_slug>/join_requests/<id>/` and shows profile, request date, status chip, message and, for decided requests, who decided.
 4. For a pending request **Approve** / **Decline** call the existing `request_membership/<approve|reject>/<id>/` endpoint; the dialog reloads with the new status, the list and the side-button badge refresh, and after an approval the team members are reloaded.
 

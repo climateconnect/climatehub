@@ -20,6 +20,7 @@ import { getMembershipRequests } from "../../../public/lib/projectOperations";
 import JoinRequestDetailDialog from "./JoinRequestDetailDialog";
 import OpenJoinRequestsList, { OpenJoinRequest } from "./OpenJoinRequestsList";
 import JoinButton, { showJoinButton } from "./Buttons/JoinButton";
+import { replaceUrlKeepingRouterState } from "../../utils/replaceUrl";
 
 const EditButton = styled(Button)(({ theme }) => ({
   float: "right",
@@ -145,18 +146,15 @@ export default function TeamContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [joinRequestsEnabled, selectedRequestId, notifications]);
 
-  const setJoinRequestParam = (id: string | number | null) => {
-    setSelectedRequestId(id);
-    // Rebuild the URL from the current one so the tab hash (#team) is preserved.
-    // The tabs set the hash via window.location, which router.asPath doesn't track.
-    const hash = window.location.hash.replace("#", "");
-    const [path, queryString] = router.asPath.split("#")[0].split("?");
-    const params = new URLSearchParams(queryString);
-    if (id == null) params.delete("join_request");
-    else params.set("join_request", String(id));
-    const query = params.toString();
-    const url = path + (query ? "?" + query : "") + (hash ? "#" + hash : "");
-    void router.replace(url, undefined, { shallow: true, scroll: false });
+  // Opening from the list only needs state. The ?join_request param is just the trigger
+  // for links; drop it on close so a reload doesn't reopen the dialog. Neither step
+  // changes the route, so the page isn't reloaded or re-rendered.
+  const closeJoinRequest = () => {
+    setSelectedRequestId(null);
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("join_request")) return;
+    url.searchParams.delete("join_request");
+    replaceUrlKeepingRouterState(url.toString());
   };
 
   const handleDecided = async (action: "approve" | "reject") => {
@@ -172,7 +170,7 @@ export default function TeamContent({
       open={selectedRequestId != null}
       projectUrlSlug={project.url_slug}
       requestId={selectedRequestId}
-      onClose={() => setJoinRequestParam(null)}
+      onClose={closeJoinRequest}
       onDecided={handleDecided}
     />
   ) : null;
@@ -202,7 +200,7 @@ export default function TeamContent({
         {dialog}
         {joinButton}
         {joinRequestsEnabled && isAdmin && (
-          <OpenJoinRequestsList requests={openRequests} onSelect={setJoinRequestParam} />
+          <OpenJoinRequestsList requests={openRequests} onSelect={setSelectedRequestId} />
         )}
         {user && !!project.team.find((m) => m.id === user.id) && (
           <>
