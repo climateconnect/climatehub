@@ -543,7 +543,12 @@ class TestDecisionClearsAdminNotifications(DecisionBase):
     def test_reject_clears_for_all_admins(self):
         self.assertEqual(self._decide("reject").status_code, 200)
         self.assertEqual(self._count(), 0)
-        self.assertFalse(UserNotification.objects.filter(user=self.user).exists())
+        self.assertTrue(
+            UserNotification.objects.filter(
+                user=self.user,
+                notification__notification_type=Notification.PROJECT_JOIN_REQUEST_REJECTED,
+            ).exists()
+        )
 
     def test_read_notification_removed_too(self):
         UserNotification.objects.filter(user=self.admin2).update(read_at=timezone.now())

@@ -19,7 +19,11 @@ class ListNotificationsView(ListAPIView):
         user_notifications = UserNotification.objects.filter(
             user=self.request.user, read_at=None
         ).values_list("notification")
-        notifications = Notification.objects.filter(id__in=user_notifications)
+        notifications = Notification.objects.filter(
+            id__in=user_notifications
+        ).select_related(
+            "membership_request__target_project", "membership_request__decided_by"
+        )
         if notifications.exists():
             return notifications
         else:
@@ -45,6 +49,8 @@ class SetUserNotificationsRead(APIView):
         ).values_list("notification")
         notifications = Notification.objects.filter(
             id__in=all_unread_user_notifications
+        ).select_related(
+            "membership_request__target_project", "membership_request__decided_by"
         )
         if notifications.exists():
             serializer = NotificationSerializer(notifications, many=True)

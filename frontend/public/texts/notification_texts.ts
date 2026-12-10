@@ -1,4 +1,13 @@
-export default function getNotificationTexts({ idea, project }) {
+// Requester texts name the project type; unknown types use the "project" wording.
+const getProjectTypeTerms = (project) => {
+  const typeId = project?.project_type?.type_id;
+  if (typeId === "idea") return { en: "idea", de: "die Idee" };
+  if (typeId === "event") return { en: "event", de: "das Event" };
+  return { en: "project", de: "das Projekt" };
+};
+
+export default function getNotificationTexts({ idea, project, requesterName, deciderName }) {
+  const projectTypeTerms = getProjectTypeTerms(project);
   return {
     message_from: {
       en: "Message from",
@@ -51,8 +60,28 @@ export default function getNotificationTexts({ idea, project }) {
       de: `möchte bei deinem Project "${project?.name}" mitmachen`,
     },
     project_accepted_you_as_a_member: {
-      en: `The project "${project?.name}" has accepted your request to join!`,
-      de: `Das Project "${project?.name}" hat dich in's Team aufgenommen!`,
+      en: `Your request to join the team of the ${projectTypeTerms.en} "${project?.name}" was accepted.`,
+      de: `Deine Mitmachanfrage für ${projectTypeTerms.de} „${project?.name}“ wurde angenommen.`,
+    },
+    project_declined_your_request: {
+      en: `Your request to join the team of the ${projectTypeTerms.en} "${project?.name}" was declined.`,
+      de: `Deine Mitmachanfrage für ${projectTypeTerms.de} „${project?.name}“ wurde abgelehnt.`,
+    },
+    admin_accepted_join_request: {
+      en: `${deciderName} accepted ${requesterName}'s request to join "${project?.name}".`,
+      de: `${deciderName} hat die Mitmachanfrage von ${requesterName} für „${project?.name}“ angenommen.`,
+    },
+    admin_declined_join_request: {
+      en: `${deciderName} declined ${requesterName}'s request to join "${project?.name}".`,
+      de: `${deciderName} hat die Mitmachanfrage von ${requesterName} für „${project?.name}“ abgelehnt.`,
+    },
+    join_request_was_accepted: {
+      en: `${requesterName}'s request to join "${project?.name}" was accepted.`,
+      de: `Die Mitmachanfrage von ${requesterName} für „${project?.name}“ wurde angenommen.`,
+    },
+    join_request_was_declined: {
+      en: `${requesterName}'s request to join "${project?.name}" was declined.`,
+      de: `Die Mitmachanfrage von ${requesterName} für „${project?.name}“ wurde abgelehnt.`,
     },
     now_follows_your_organization: {
       en: "now follows your organisation",

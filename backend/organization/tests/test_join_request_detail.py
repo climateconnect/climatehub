@@ -13,7 +13,9 @@ from organization.utility import MembershipTarget, RequestStatus
 
 class TestJoinRequestDetail(APITestCase):
     def setUp(self):
-        self.admin_role = Role.objects.create(name="Admin", role_type=Role.ALL_TYPE)
+        self.admin_role = Role.objects.create(
+            name="Super-Admin", role_type=Role.ALL_TYPE
+        )
         self.member_role = Role.objects.create(
             name="Member", role_type=Role.READ_ONLY_TYPE
         )

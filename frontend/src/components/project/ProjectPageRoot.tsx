@@ -619,13 +619,14 @@ export default function ProjectPageRoot({
   const [showRequesters, setShowRequesters] = useState(false);
   const toggleShowRequests = () => {
     if (joinRequestsEnabled) {
-      // The open requests are listed on the team tab; the legacy modal isn't used
+      // The open requests are listed on the team tab; the legacy modal isn't used.
+      // Their notifications stay unread until the admin opens the request itself.
       handleTabChange(null, typesByTabValue.indexOf("team"));
       projectTabsRef.current?.scrollIntoView?.();
     } else {
       setShowRequesters(!showRequesters);
+      handleReadNotifications(NOTIFICATION_TYPES.indexOf("join_project_request"));
     }
-    handleReadNotifications(NOTIFICATION_TYPES.indexOf("join_project_request"));
   };
 
   const [gotParams, setGotParams] = useState(false);
@@ -792,7 +793,6 @@ export default function ProjectPageRoot({
         <TabContent value={tabValue} index={showRegistrationsTab ? 2 : 1}>
           <ProjectTeamContent
             project={project}
-            handleReadNotifications={handleReadNotifications}
             onMembersRefreshed={onMembersRefreshed}
             handleSendProjectJoinRequest={handleSendProjectJoinRequest}
             requestedToJoinProject={requestedToJoinProject}

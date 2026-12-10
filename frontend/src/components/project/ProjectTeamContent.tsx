@@ -3,7 +3,7 @@ import { styled } from "@mui/material/styles";
 import AccountBoxIcon from "@mui/icons-material/AccountBox";
 import LocationOnIcon from "@mui/icons-material/LocationOn";
 import { useRouter } from "next/router";
-import React, { useCallback, useContext, useEffect, useState } from "react";
+import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import Cookies from "universal-cookie";
 
 import ROLE_TYPES from "../../../public/data/role_types";
@@ -67,12 +67,13 @@ function getTeamWithAdditionalInfo(team, texts) {
 
 export default function TeamContent({
   project,
-  handleReadNotifications,
   onMembersRefreshed,
   handleSendProjectJoinRequest,
   requestedToJoinProject,
 }: any) {
-  const { user, locale } = useContext(UserContext);
+  const { user, locale, notifications, setNotificationsRead, refreshNotifications } = useContext(
+    UserContext
+  );
   const { hubUrl } = useContext(HubContext);
   const texts = getTexts({ page: "project", locale: locale });
   const router = useRouter();
@@ -110,6 +111,27 @@ export default function TeamContent({
     const id = Array.isArray(queryJoinRequest) ? queryJoinRequest[0] : queryJoinRequest;
     setSelectedRequestId(id ?? null);
   }, [joinRequestsEnabled, queryJoinRequest]);
+
+  // The admin has seen this request, so its "wants to join" notification is done.
+  // Runs again when the notifications arrive after the dialog (deep link on page load).
+  // Each notification is sent only once, so a failed call can't loop via the refresh.
+  const markedReadIds = useRef(new Set<number>());
+  useEffect(() => {
+    if (!joinRequestsEnabled || selectedRequestId == null || !notifications?.length) return;
+    const seen = notifications.filter(
+      (n) =>
+        n.notification_type === NOTIFICATION_TYPES.indexOf("join_project_request") &&
+        String(n.membership_request_id) === String(selectedRequestId) &&
+        !markedReadIds.current.has(n.id)
+    );
+    if (seen.length === 0) return;
+    seen.forEach((n) => markedReadIds.current.add(n.id));
+    void (async () => {
+      await setNotificationsRead(token, seen, locale);
+      await refreshNotifications();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinRequestsEnabled, selectedRequestId, notifications]);
 
   const setJoinRequestParam = (id: string | number | null) => {
     setSelectedRequestId(id);
@@ -150,18 +172,6 @@ export default function TeamContent({
         requestedToJoin={requestedToJoinProject}
       />
     ) : null;
-
-  useEffect(() => {
-    const readNotifications = async () => {
-      try {
-        await handleReadNotifications(NOTIFICATION_TYPES.indexOf("project_join_request_approved"));
-      } catch (error) {
-        console.error("Error reading notifications:", error);
-      }
-    };
-    void readNotifications();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Not logged in
   if (!user) {

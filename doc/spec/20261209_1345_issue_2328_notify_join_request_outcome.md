@@ -390,7 +390,7 @@ Resolved 2026-12-09: OQ-1 (Decision 11), OQ-2 and OQ-3 (Decision 12; with the to
 - [x] Archie: System impact (2026-12-09; OQ-1 and OQ-2 raised with defaults; Mosy docs to be updated with the implementation per AC-12)
 - [x] OQ-1, OQ-2 and the concurrency lock decided (Decisions 11–13) (2026-12-09)
 - [x] OQ-3 folded into Decision 12 / AC-7b (2026-12-09)
-- [ ] Implementation (backend, frontend, docs)
+- [x] Implementation (backend, frontend, docs) (2026-12-09). Additions beyond §8: `frontend/src/utils/navigateTo.ts` (full-page navigation, mockable in tests); two older test fixtures used the role name "Admin", which `get_project_admin_creators` doesn't know, and now use "Super-Admin" like production.
 - [ ] Code review, validation
 
 ---

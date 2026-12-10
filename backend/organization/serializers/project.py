@@ -732,13 +732,26 @@ class ProjectLikeSerializer(serializers.ModelSerializer):
 class ProjectNotificationSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
     image = serializers.SerializerMethodField()
+    project_type = serializers.SerializerMethodField()
 
     class Meta:
         model = Project
-        fields = ("name", "url_slug", "image")
+        fields = ("name", "url_slug", "image", "project_type")
 
     def get_name(self, obj):
         return get_project_name(obj, get_language())
+
+    def get_project_type(self, obj):
+        project_type = next(
+            filter(
+                lambda type: type.type_id_short == obj.project_type,
+                PROJECT_TYPES.values(),
+            ),
+            None,
+        )
+        if project_type is None:
+            return None
+        return ProjectTypesSerializer(project_type).data
 
     def get_image(self, obj):
         if obj.thumbnail_image:

@@ -62,6 +62,9 @@ type Args<P extends Page> = {
   hubAmbassador?: string;
   creator?: string;
   subHubName?: string;
+  /** Names used in join request notifications. */
+  requesterName?: string;
+  deciderName?: string;
 };
 
 export default function getTexts<P extends Page>({
@@ -82,6 +85,8 @@ export default function getTexts<P extends Page>({
   hubAmbassador,
   creator,
   subHubName,
+  requesterName,
+  deciderName,
 }: Args<P>) {
   // These are the multiple text files for various translations. They're
   // split up to reduce the amount of work required to download
@@ -112,7 +117,12 @@ export default function getTexts<P extends Page>({
     }),
     landing_page: getLandingPageTexts({ classes: classes, isNarrowScreen: isNarrowScreen }),
     navigation: navigation_texts,
-    notification: getNotificationTexts({ idea: idea, project: project }),
+    notification: getNotificationTexts({
+      idea: idea,
+      project: project,
+      requesterName: requesterName,
+      deciderName: deciderName,
+    }),
     organization: getOrganizationTexts({
       organization: organization,
       locale: locale,

@@ -135,10 +135,11 @@ function renderProjectPage({
   project = makeProject(),
   user = me,
   isLoading = false,
-}: { project?: any; user?: any; isLoading?: boolean } = {}) {
+  notifications = [],
+}: { project?: any; user?: any; isLoading?: boolean; notifications?: any[] } = {}) {
   return render(
     <ThemeProvider theme={theme}>
-      <UserContext.Provider value={{ ...userContextValue, user, isLoading } as any}>
+      <UserContext.Provider value={{ ...userContextValue, user, isLoading, notifications } as any}>
         <FeedbackContext.Provider value={{ showFeedbackMessage: jest.fn() }}>
           <ProjectPageRoot
             project={project}
@@ -356,5 +357,35 @@ describe("ProjectPageRoot show_join_requests link", () => {
 
     await waitFor(() => expect(teamTab()).toHaveAttribute("aria-selected", "true"));
     expect(lastProjectContentProps().showRequesters).toBe(false);
+  });
+
+  describe("marking the 'wants to join' notifications read", () => {
+    // Type 9 = join_project_request
+    const wantsToJoin = {
+      id: 7,
+      notification_type: 9,
+      membership_request_id: 3,
+      project: { url_slug: "test-project" },
+    };
+
+    beforeEach(() => userContextValue.setNotificationsRead.mockClear());
+
+    it("leaves them unread when the toggle is on", async () => {
+      mockToggles = { joinRequests: true, isLoading: false };
+      setWindowUrl("/projects/test-project?show_join_requests=true");
+      renderProjectPage({ notifications: [wantsToJoin] });
+
+      await waitFor(() => expect(teamTab()).toHaveAttribute("aria-selected", "true"));
+      act(() => lastProjectContentProps().toggleShowRequests());
+      expect(userContextValue.setNotificationsRead).not.toHaveBeenCalled();
+    });
+
+    it("marks them read with the legacy modal when the toggle is off", async () => {
+      setWindowUrl("/projects/test-project?show_join_requests=true");
+      renderProjectPage({ notifications: [wantsToJoin] });
+
+      await waitFor(() => expect(userContextValue.setNotificationsRead).toHaveBeenCalled());
+      expect(userContextValue.setNotificationsRead.mock.calls[0][1]).toEqual([wantsToJoin]);
+    });
   });
 });
