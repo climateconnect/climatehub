@@ -61,7 +61,7 @@ class TestJoinRequestResponseChat(APITestCase):
             message=message,
         )
 
-    def _respond(self, request_id=None, slug=None):
+    def _respond(self, request_id=None, slug=None, **headers):
         return self.client.post(
             reverse(
                 "organization:respond-to-join-request",
@@ -69,7 +69,8 @@ class TestJoinRequestResponseChat(APITestCase):
                     "url_slug": slug or self.project.url_slug,
                     "request_id": request_id or self.join_request.id,
                 },
-            )
+            ),
+            **headers,
         )
 
     def test_respond_creates_group_chat(self):
@@ -85,6 +86,23 @@ class TestJoinRequestResponseChat(APITestCase):
             Participant.objects.filter(chat=chat).values_list("user_id", flat=True)
         )
         self.assertEqual(users, {self.admin.id, self.admin2.id, self.requester.id})
+
+    def test_chat_title_in_the_admins_language(self):
+        # The frontend sends the UI language of the admin who starts the chat.
+        self.client.force_authenticate(self.admin)
+        self._respond(HTTP_ACCEPT_LANGUAGE="de;q=1.0,en-US;q=0.8,en;q=0.7")
+        self.join_request.refresh_from_db()
+        self.assertEqual(
+            self.join_request.response_chat.name, "Mitmachanfrage für Solar P"
+        )
+
+    def test_chat_title_in_english(self):
+        self.client.force_authenticate(self.admin)
+        self._respond(HTTP_ACCEPT_LANGUAGE="en-US,en;q=0.9")
+        self.join_request.refresh_from_db()
+        self.assertEqual(
+            self.join_request.response_chat.name, "Join request for Solar P"
+        )
 
     def test_seed_message_with_origin(self):
         self.client.force_authenticate(self.admin)
