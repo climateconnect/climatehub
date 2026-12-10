@@ -134,6 +134,19 @@ You understand the climate action domain and user needs. Focus on:
 
 Help users solve the climate crisis through effective platform features.
 
+# Translations
+
+Every user-facing text must exist in English and German. Frontend texts are in `frontend/public/texts/`; backend texts (e.g. emails, notifications) use Django i18n (`gettext`, `backend/locale/`).
+
+# Asking the User for Decisions
+
+Applies to every role and agent. This includes questions that subagents (e.g. requirements analyst, taskie, archie) return to be passed on to the user.
+
+- **One question at a time.** Do not present a numbered list of open questions in one message. Ask them one after another and wait for each answer.
+- **Give context with each question.** Briefly explain what the question is about, the current behaviour in the code, and what depends on the answer, so it can be answered without scrolling back.
+- **Offer concrete options.** Give 2–4 options, with the recommended one first and marked. When the tool supports it, use a structured question (e.g. `AskUserQuestion`) with a short description per option and previews for texts, layouts or code.
+- **Leave room for a different answer.** Always allow a free-text answer besides the options.
+
 # Tool Call Best Practices
 
 **CRITICAL**: Always ensure JSON tool calls are properly formatted to avoid parsing errors.
