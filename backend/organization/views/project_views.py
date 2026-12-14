@@ -124,6 +124,7 @@ from organization.utility.notification import (
     create_project_join_request_notification,
     create_project_join_request_outcome_admin_notification,
     create_project_join_request_rejection_notification,
+    create_project_join_request_withdrawn_admin_notification,
     create_project_like_notification,
     get_mentions,
 )
@@ -1629,12 +1630,16 @@ class GetUserInteractionsWithProjectView(APIView):
             user=request.user, project=project
         ).exists()
 
-        has_open_membership_request = MembershipRequests.objects.filter(
-            target_project=project,
-            rejected_at=None,
-            approved_at=None,
-            user=self.request.user,
-        ).exists()
+        # The constraint allows at most one pending request per user and project.
+        open_join_request_id = (
+            MembershipRequests.objects.filter(
+                target_project=project,
+                request_status=RequestStatus.PENDING.value,
+                user=self.request.user,
+            )
+            .values_list("id", flat=True)
+            .first()
+        )
 
         is_registered = False
         has_attended = False
@@ -1667,7 +1672,8 @@ class GetUserInteractionsWithProjectView(APIView):
             {
                 "liking": is_liking,
                 "following": is_following,
-                "has_requested_to_join": has_open_membership_request,
+                "has_requested_to_join": open_join_request_id is not None,
+                "open_join_request_id": open_join_request_id,
                 "is_registered": is_registered,
                 "has_attended": has_attended,
                 "admin_cancelled": admin_cancelled,
@@ -1838,13 +1844,12 @@ class ListProjectRequestersView(ListAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Only show requests that are currently open, as
-        # in they haven't been approved nor rejected.
+        # Only show requests that are currently open (pending), i.e. not
+        # approved, rejected or withdrawn.
         open_membership_requests = (
             MembershipRequests.objects.filter(
                 target_project=project,
-                rejected_at=None,
-                approved_at=None,
+                request_status=RequestStatus.PENDING.value,
             )
             .select_related("response_chat")
             .order_by("-requested_at")
@@ -2168,6 +2173,65 @@ class RespondToJoinRequestView(APIView):
         return Response(
             {"chat_uuid": str(chat.chat_uuid), "created": created},
             status=status.HTTP_200_OK,
+        )
+
+
+class WithdrawJoinRequestView(APIView):
+    """Lets the requester withdraw their own pending join request to a project."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, url_slug, request_id):
+        membership_request = MembershipRequests.objects.filter(
+            id=request_id,
+            target_project__url_slug=url_slug,
+            target_membership_type=MembershipTarget.PROJECT.value,
+        ).first()
+        if membership_request is None:
+            return Response(
+                {"message": "Request Does Not Exist"}, status=status.HTTP_404_NOT_FOUND
+            )
+        # Ownership before status, so others can't probe someone else's request.
+        if membership_request.user_id != request.user.id:
+            return Response(
+                {"message": "Only the requester can withdraw a join request"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        try:
+            with transaction.atomic():
+                # Same lock and re-check as deciding the request: first action wins.
+                try:
+                    locked_request = MembershipRequests.objects.select_for_update(
+                        of=("self",)
+                    ).get(id=membership_request.id)
+                except MembershipRequests.DoesNotExist:
+                    # deleted meanwhile, e.g. by an admin adding the user directly
+                    return Response(
+                        {"message": "Request Does Not Exist"},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+                if locked_request.request_status != RequestStatus.PENDING.value:
+                    return Response(
+                        {"message": "Request has already been decided"},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                locked_request.request_status = RequestStatus.WITHDRAWN.value
+                locked_request.withdrawn_at = timezone.now()
+                locked_request.save(update_fields=["request_status", "withdrawn_at"])
+                clear_project_join_request_notifications(request_id=locked_request.id)
+                create_project_join_request_withdrawn_admin_notification(
+                    request_id=locked_request.id
+                )
+        except Exception:
+            logger.exception("Withdrawing join request %s failed", request_id)
+            return Response(
+                {"message": "Internal Server Error"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        return Response(
+            data={"message": "Operation succeeded"}, status=status.HTTP_200_OK
         )
 
 

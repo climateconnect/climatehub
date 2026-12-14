@@ -54,6 +54,7 @@ const NOTIFICATION_TYPES = [
   "project_join_request_rejected", // 18
   "project_join_request_approved_admins", // 19
   "project_join_request_rejected_admins", // 20
+  "project_join_request_withdrawn_admins", // 21
 ];
 
 //component for rendering the notifications that are shown when clicking on the bell on the right side of the header
@@ -99,6 +100,10 @@ export default function Notification({
         hubUrl={hubUrl}
         approved={type === "project_join_request_approved_admins"}
       />
+    );
+  } else if (type === "project_join_request_withdrawn_admins") {
+    return (
+      <JoinProjectRequestWithdrawnAdminNotification notification={notification} hubUrl={hubUrl} />
     );
   } else if (type === "mention") {
     return (
@@ -243,6 +248,34 @@ const JoinProjectRequestOutcomeAdminNotification = ({ notification, hubUrl, appr
         image: requester?.thumbnail_image,
       }}
       primaryText={primaryText}
+      notification={notification}
+      markReadOnClick
+    />
+  );
+};
+
+const JoinProjectRequestWithdrawnAdminNotification = ({ notification, hubUrl }) => {
+  const requester = notification.membership_requester;
+  const { locale } = useContext(UserContext);
+  const requesterName = `${requester?.first_name ?? ""} ${requester?.last_name ?? ""}`.trim();
+  const texts = getTexts({
+    page: "notification",
+    project: notification.project,
+    locale: locale,
+    requesterName: requesterName,
+  });
+  return (
+    <GenericNotification
+      link={getProjectLink(
+        notification.project,
+        hubUrl,
+        `join_request=${notification.membership_request_id}`
+      )}
+      avatar={{
+        alt: requesterName,
+        image: requester?.thumbnail_image,
+      }}
+      primaryText={texts.join_request_was_withdrawn}
       notification={notification}
       markReadOnClick
     />

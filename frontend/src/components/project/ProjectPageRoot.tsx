@@ -117,6 +117,7 @@ export default function ProjectPageRoot({
   showSimilarProjects,
   handleHideContent,
   requestedToJoinProject,
+  openJoinRequestId,
   handleJoinRequest,
   hubSupporters,
   hubPage,
@@ -362,7 +363,7 @@ export default function ProjectPageRoot({
     const token = cookies.get("auth_token");
 
     try {
-      await apiRequest({
+      const resp = await apiRequest({
         method: "post",
         url: `/api/projects/${project.url_slug}/request_membership/${user.url_slug}/`,
         payload: {
@@ -381,7 +382,7 @@ export default function ProjectPageRoot({
         message: texts.your_request_has_been_sent,
         success: true,
       });
-      handleJoinRequest(true);
+      handleJoinRequest(true, resp?.data?.requestId ?? null);
       return true;
     } catch (error) {
       if (!error?.response) console.error(error);
@@ -459,36 +460,24 @@ export default function ProjectPageRoot({
     setConfirmDialogOpen({ ...confirmDialogOpen, like: false });
   };
 
+  // Feedback in the snackbar and the team reloaded in place, so the user stays on
+  // the tab they left from and the URL doesn't change.
   const leaveProject = async () => {
     try {
-      const resp = await apiRequest({
+      await apiRequest({
         method: "post",
         url: "/api/projects/" + project.url_slug + "/leave/",
         payload: {},
         token: token,
         locale: locale,
       });
-      console.log(resp);
-      if (resp.status === 200)
-        setMessage({
-          message: <span>{texts.you_have_successfully_left_the_project}</span>,
-          messageType: "success",
-        });
-      // Reload the members ourselves: with only the hash differing from the current URL,
-      // Next treats the redirect as a hash change and skips the server-side reload.
-      if (resp.status === 200 && onMembersRefreshed) await onMembersRefreshed();
-      // Stay on the tab the user left from (description or team).
-      const tabHash = window.location.hash.replace("#", "") || undefined;
-      redirect(
-        `/projects/${project.url_slug}`,
-        { message: texts.you_have_successfully_left_the_project },
-        tabHash
-      );
+      showFeedbackMessage({ message: texts.you_have_left_the_project_team, success: true });
+      if (onMembersRefreshed) await onMembersRefreshed();
     } catch (e) {
-      console.log(e?.response?.data?.message);
-      setMessage({
-        message: <span>{e?.response?.data?.message}</span>,
-        messageType: "error",
+      if (!e?.response) console.error(e);
+      showFeedbackMessage({
+        message: e?.response?.data?.message ?? texts.something_went_wrong,
+        error: true,
       });
     }
   };
@@ -803,6 +792,8 @@ export default function ProjectPageRoot({
             onMembersRefreshed={onMembersRefreshed}
             handleSendProjectJoinRequest={handleSendProjectJoinRequest}
             requestedToJoinProject={requestedToJoinProject}
+            openJoinRequestId={openJoinRequestId}
+            onJoinRequestWithdrawn={() => handleJoinRequest(false)}
             leaveProject={requestLeaveProject}
           />
         </TabContent>
@@ -855,12 +846,10 @@ export default function ProjectPageRoot({
       <ConfirmDialog
         open={confirmDialogOpen.leave}
         onClose={onConfirmDialogClose}
-        title={texts.do_you_really_want_to_leave_this_project}
+        title={texts.leave_team_confirm_title}
         text={
           <DialogText>
-            {texts.are_you_sure_that_you_want_to_leave_this_project}
-            <br />
-            {texts.you_wont_be_part_of_the_team_anymore}
+            {texts.leave_team_confirm_text}
             {project?.team?.length === 1 && (
               <Typography color="error">
                 <b>{texts.you_are_the_only_member_of_this_project}</b>

@@ -699,7 +699,7 @@ class JoinRequestDetailSerializer(serializers.ModelSerializer):
         return RequestStatus(obj.request_status).name.lower()
 
     def get_decided_at(self, obj):
-        return obj.approved_at or obj.rejected_at
+        return obj.approved_at or obj.rejected_at or obj.withdrawn_at
 
     def get_decided_by(self, obj):
         if obj.decided_by is None:

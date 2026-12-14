@@ -136,14 +136,15 @@ This document defines the core system entities for Climate Connect, serving as t
 ### MembershipRequest
 - **Definition**: A request from a user to join a Project or Organization.
 - **Properties**:
-  - `status`: Enum (Pending, Approved, Rejected)
+  - `status`: Enum (Pending, Approved, Rejected, Withdrawn); "open" means Pending
   - `message`: Text
+  - `requested_at`, `approved_at`, `rejected_at`, `withdrawn_at`: timestamps; `decided_by` (admin, empty for withdrawn)
 - **Relationships**:
   - Links `User` to `Project` OR `Organization`.
 - **Notes**:
-  - At most one request per user and project.
+  - At most one non-withdrawn request per user and project (database constraint); withdrawn requests are kept as history, so a user can request again after withdrawing. Rejected and approved requests still block.
   - Deleting a request deletes its notifications (cascade).
-  - Lifecycle: deleted when an admin adds the user to the team directly; the approved request is deleted when the membership ends.
+  - Lifecycle: pending → approved / rejected (admin) or withdrawn (requester). All requests, including withdrawn ones, are deleted when an admin adds the user to the team directly, and withdrawn ones of active members by `cleanup_stale_membership_requests`; the approved request is deleted when the membership ends, withdrawn ones are kept.
 
 ## 3. Community & Hubs
 
@@ -200,9 +201,9 @@ This document defines the core system entities for Climate Connect, serving as t
   - Belongs to `MessageParticipants`.
 
 ### Notification
-- **Definition**: System alert for a user (types 0–20, see `Notification.NOTIFICATION_TYPES`; the frontend list in `Notification.tsx` is positional and must match).
+- **Definition**: System alert for a user (types 0–21, see `Notification.NOTIFICATION_TYPES`; the frontend list in `Notification.tsx` is positional and must match).
 - **Properties**: `notification_type`, `text`; read state per recipient in `UserNotification.read_at`.
-- Join request notifications (types 9, 10, 18, 19, 20) hang on `MembershipRequest` and are deleted with it (cascade).
+- Join request notifications (types 9, 10, 18, 19, 20, 21) hang on `MembershipRequest` and are deleted with it (cascade).
 - **Relationships**:
   - Target `User`.
   - Triggered by `Event` (Comment, Like, Follow).
