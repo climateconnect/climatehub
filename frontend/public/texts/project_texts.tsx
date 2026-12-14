@@ -1405,8 +1405,8 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       de: "Nur Projektadministratoren können sehen, wer mitmachen möchte.",
     },
     join_team: {
-      en: "Join team",
-      de: "Beim Team mitmachen",
+      en: "Join",
+      de: "Mitmachen",
     },
     join_request_dialog_title: {
       en: "Join request",
