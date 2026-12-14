@@ -36,7 +36,7 @@ describe("JoinButton with confirmation toggle on", () => {
 
   it("is labelled 'Join team'", () => {
     renderButton(jest.fn());
-    expect(screen.getByRole("button", { name: "Join team" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Join" })).toBeInTheDocument();
   });
 
   it("opens the dialog on click and sends nothing", () => {

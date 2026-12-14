@@ -161,22 +161,22 @@ describe("ProjectTeamContent join button", () => {
 
   it("shows the button to logged-in users who are not on the team", () => {
     renderWithJoin({ id: 2 });
-    expect(screen.getByRole("button", { name: "Join team" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Join" })).toBeInTheDocument();
   });
 
   it("shows the button to logged-out users", () => {
     renderWithJoin(null);
-    expect(screen.getByRole("button", { name: "Join team" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Join" })).toBeInTheDocument();
   });
 
   it("hides the button for team members", () => {
     renderWithJoin({ id: 1 });
-    expect(screen.queryByRole("button", { name: "Join team" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Join" })).not.toBeInTheDocument();
   });
 
   it("hides the button on events", () => {
     renderWithJoin({ id: 2 }, { project_type: { type_id: "event" } });
-    expect(screen.queryByRole("button", { name: "Join team" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Join" })).not.toBeInTheDocument();
   });
 });
 
