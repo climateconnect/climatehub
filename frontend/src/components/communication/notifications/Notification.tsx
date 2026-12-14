@@ -7,6 +7,7 @@ import { getLocalePrefix } from "../../../../public/lib/apiOperations";
 import getTexts from "../../../../public/texts/texts";
 import { getFragmentsWithMentions } from "../../../utils/mentions_markdown";
 import UserContext from "../../context/UserContext";
+import { useFeatureToggles } from "../../featureToggle";
 import {
   ProjectCommentNotification,
   ProjectCommentReplyNotification,
@@ -50,6 +51,9 @@ const NOTIFICATION_TYPES = [
   "person_joined_idea", // 15
   "organization_follower", // 16
   "org_project_published", // 17
+  "project_join_request_rejected", // 18
+  "project_join_request_approved_admins", // 19
+  "project_join_request_rejected_admins", // 20
 ];
 
 //component for rendering the notifications that are shown when clicking on the bell on the right side of the header
@@ -83,6 +87,19 @@ export default function Notification({
     return <JoinProjectRequestNotification notification={notification} hubUrl={hubUrl} />;
   } else if (type === "project_join_request_approved") {
     return <JoinProjectRequestApprovedNotification notification={notification} hubUrl={hubUrl} />;
+  } else if (type === "project_join_request_rejected") {
+    return <JoinProjectRequestRejectedNotification notification={notification} hubUrl={hubUrl} />;
+  } else if (
+    type === "project_join_request_approved_admins" ||
+    type === "project_join_request_rejected_admins"
+  ) {
+    return (
+      <JoinProjectRequestOutcomeAdminNotification
+        notification={notification}
+        hubUrl={hubUrl}
+        approved={type === "project_join_request_approved_admins"}
+      />
+    );
   } else if (type === "mention") {
     return (
       <MentionNotification
@@ -130,15 +147,26 @@ export default function Notification({
   } else return <></>;
 }
 
+// Link to the project page, keeping the hub context and adding an optional query.
+const getProjectLink = (project, hubUrl, query = "") => {
+  const params = [hubUrl ? `hub=${hubUrl}` : "", query].filter(Boolean).join("&");
+  return `/projects/${project?.url_slug}` + (params ? `?${params}` : "");
+};
+
 const JoinProjectRequestNotification = ({ notification, hubUrl }) => {
   const requester = notification.membership_requester;
   const { locale } = useContext(UserContext);
+  const { isEnabled } = useFeatureToggles();
   const texts = getTexts({ page: "notification", project: notification.project, locale: locale });
   const requesterName = requester?.first_name + " " + requester?.last_name;
-  const baseUrl = `/projects/${notification?.project?.url_slug}`;
-  const notifLink = hubUrl
-    ? `${baseUrl}?hub=${hubUrl}&show_join_requests=true`
-    : `${baseUrl}?show_join_requests=true`;
+  // With the toggle on, open the request itself; otherwise the list of requests.
+  const linkToRequest =
+    isEnabled("PROJECT_JOIN_REQUEST_CONFIRMATION", false) && notification.membership_request_id;
+  const notifLink = getProjectLink(
+    notification.project,
+    hubUrl,
+    linkToRequest ? `join_request=${notification.membership_request_id}` : "show_join_requests=true"
+  );
   return (
     <GenericNotification
       link={notifLink}
@@ -148,6 +176,7 @@ const JoinProjectRequestNotification = ({ notification, hubUrl }) => {
       }}
       primaryText={requesterName + " " + texts.wants_to_join_your_project}
       notification={notification}
+      markReadOnClick={!!linkToRequest}
     />
   );
 };
@@ -155,16 +184,67 @@ const JoinProjectRequestNotification = ({ notification, hubUrl }) => {
 const JoinProjectRequestApprovedNotification = ({ notification, hubUrl }) => {
   const { locale } = useContext(UserContext);
   const texts = getTexts({ page: "notification", project: notification.project, locale: locale });
-  const baseUrl = `/projects/${notification.project.url_slug}`;
-  const notifLink = hubUrl ? `${baseUrl}?hub=${hubUrl}#team` : `${baseUrl}#team`;
   return (
     <GenericNotification
-      link={notifLink}
+      link={getProjectLink(notification.project, hubUrl) + "#team"}
       notificationIcon={{
         icon: GroupIcon,
       }}
       primaryText={texts.project_accepted_you_as_a_member}
       notification={notification}
+      markReadOnClick
+    />
+  );
+};
+
+const JoinProjectRequestRejectedNotification = ({ notification, hubUrl }) => {
+  const { locale } = useContext(UserContext);
+  const texts = getTexts({ page: "notification", project: notification.project, locale: locale });
+  return (
+    <GenericNotification
+      link={getProjectLink(notification.project, hubUrl)}
+      notificationIcon={{
+        icon: GroupIcon,
+      }}
+      primaryText={texts.project_declined_your_request}
+      notification={notification}
+      markReadOnClick
+    />
+  );
+};
+
+const JoinProjectRequestOutcomeAdminNotification = ({ notification, hubUrl, approved }) => {
+  const requester = notification.membership_requester;
+  const { locale } = useContext(UserContext);
+  const requesterName = `${requester?.first_name ?? ""} ${requester?.last_name ?? ""}`.trim();
+  const deciderName = notification.membership_request_decided_by_name;
+  const texts = getTexts({
+    page: "notification",
+    project: notification.project,
+    locale: locale,
+    requesterName: requesterName,
+    deciderName: deciderName,
+  });
+  let primaryText;
+  if (deciderName) {
+    primaryText = approved ? texts.admin_accepted_join_request : texts.admin_declined_join_request;
+  } else {
+    primaryText = approved ? texts.join_request_was_accepted : texts.join_request_was_declined;
+  }
+  return (
+    <GenericNotification
+      link={getProjectLink(
+        notification.project,
+        hubUrl,
+        `join_request=${notification.membership_request_id}`
+      )}
+      avatar={{
+        alt: requesterName,
+        image: requester?.thumbnail_image,
+      }}
+      primaryText={primaryText}
+      notification={notification}
+      markReadOnClick
     />
   );
 };

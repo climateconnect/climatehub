@@ -23,9 +23,16 @@ from organization.utility import MembershipTarget
 from organization.utility.email import send_join_project_request_email
 
 
-@tag("join_request_email_message")
-class SendJoinProjectRequestEmailMessageTest(TestCase):
+class JoinRequestEmailBase(TestCase):
     def setUp(self):
+        # The link depends on PROJECT_JOIN_REQUEST_CONFIRMATION; default to off so
+        # the result doesn't depend on the toggle table or its cache.
+        toggle_patcher = patch(
+            "feature_toggles.utility.is_feature_enabled_for_current_environment",
+            return_value=False,
+        )
+        toggle_patcher.start()
+        self.addCleanup(toggle_patcher.stop)
         # The admin has no UserProfile, so the language falls back to English.
         self.admin = User.objects.create_user(
             username="join_email_admin",
@@ -72,6 +79,9 @@ class SendJoinProjectRequestEmailMessageTest(TestCase):
     def _variables(self, request, hub_url=None):
         return self._send(request, hub_url).call_args.kwargs["variables"]
 
+
+@tag("join_request_email_message")
+class SendJoinProjectRequestEmailMessageTest(JoinRequestEmailBase):
     def test_message_is_passed_as_requester_message(self):
         request = self._create_request("Hi, I would love to help with the roof!")
         variables = self._variables(request)
@@ -176,3 +186,48 @@ class SendJoinProjectRequestEmailMessageTest(TestCase):
             "Ada Lovelace requested to join your project",
         )
         self.assertIn("Ada Lovelace", call_kwargs["subjects_by_language"]["de"])
+
+
+TOGGLE_PATH = "feature_toggles.utility.is_feature_enabled_for_current_environment"
+
+
+@tag("join_request_email_message")
+class SendJoinProjectRequestEmailLinkTest(JoinRequestEmailBase):
+    """The email link follows PROJECT_JOIN_REQUEST_CONFIRMATION (issue #2328)."""
+
+    def _url(self, toggle_on, hub_url=None):
+        request = self._create_request("")
+        with patch(TOGGLE_PATH, return_value=toggle_on) as mock_toggle:
+            url = self._variables(request, hub_url)["url"]
+        mock_toggle.assert_called_once_with(
+            "PROJECT_JOIN_REQUEST_CONFIRMATION", default=False
+        )
+        return request, url
+
+    def test_toggle_on_links_to_request(self):
+        request, url = self._url(toggle_on=True)
+        self.assertTrue(
+            url.endswith(f"/projects/solar-roof-join-email?join_request={request.id}")
+        )
+
+    def test_toggle_on_with_hub(self):
+        request, url = self._url(toggle_on=True, hub_url="erlangen")
+        self.assertTrue(
+            url.endswith(
+                f"/projects/solar-roof-join-email?join_request={request.id}&hub=erlangen"
+            )
+        )
+
+    def test_toggle_off_links_to_request_list(self):
+        _, url = self._url(toggle_on=False)
+        self.assertTrue(
+            url.endswith("/projects/solar-roof-join-email?show_join_requests=true")
+        )
+
+    def test_toggle_off_with_hub(self):
+        _, url = self._url(toggle_on=False, hub_url="erlangen")
+        self.assertTrue(
+            url.endswith(
+                "/projects/solar-roof-join-email?show_join_requests=true&hub=erlangen"
+            )
+        )

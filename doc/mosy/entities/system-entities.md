@@ -200,8 +200,9 @@ This document defines the core system entities for Climate Connect, serving as t
   - Belongs to `MessageParticipants`.
 
 ### Notification
-- **Definition**: System alert for a user (18+ types).
-- **Properties**: `type`, `is_read`.
+- **Definition**: System alert for a user (types 0–20, see `Notification.NOTIFICATION_TYPES`; the frontend list in `Notification.tsx` is positional and must match).
+- **Properties**: `notification_type`, `text`; read state per recipient in `UserNotification.read_at`.
+- Join request notifications (types 9, 10, 18, 19, 20) hang on `MembershipRequest` and are deleted with it (cascade).
 - **Relationships**:
   - Target `User`.
   - Triggered by `Event` (Comment, Like, Follow).

@@ -135,10 +135,18 @@ function renderProjectPage({
   project = makeProject(),
   user = me,
   isLoading = false,
-}: { project?: any; user?: any; isLoading?: boolean } = {}) {
+  notifications = [],
+  onMembersRefreshed = jest.fn(),
+}: {
+  project?: any;
+  user?: any;
+  isLoading?: boolean;
+  notifications?: any[];
+  onMembersRefreshed?: () => any;
+} = {}) {
   return render(
     <ThemeProvider theme={theme}>
-      <UserContext.Provider value={{ ...userContextValue, user, isLoading } as any}>
+      <UserContext.Provider value={{ ...userContextValue, user, isLoading, notifications } as any}>
         <FeedbackContext.Provider value={{ showFeedbackMessage: jest.fn() }}>
           <ProjectPageRoot
             project={project}
@@ -165,7 +173,7 @@ function renderProjectPage({
             isRegistered={false}
             hasAttended={false}
             adminCancelled={false}
-            onMembersRefreshed={jest.fn()}
+            onMembersRefreshed={onMembersRefreshed}
           />
         </FeedbackContext.Provider>
       </UserContext.Provider>
@@ -356,5 +364,77 @@ describe("ProjectPageRoot show_join_requests link", () => {
 
     await waitFor(() => expect(teamTab()).toHaveAttribute("aria-selected", "true"));
     expect(lastProjectContentProps().showRequesters).toBe(false);
+  });
+
+  describe("marking the 'wants to join' notifications read", () => {
+    // Type 9 = join_project_request
+    const wantsToJoin = {
+      id: 7,
+      notification_type: 9,
+      membership_request_id: 3,
+      project: { url_slug: "test-project" },
+    };
+
+    beforeEach(() => userContextValue.setNotificationsRead.mockClear());
+
+    it("leaves them unread when the toggle is on", async () => {
+      mockToggles = { joinRequests: true, isLoading: false };
+      setWindowUrl("/projects/test-project?show_join_requests=true");
+      renderProjectPage({ notifications: [wantsToJoin] });
+
+      await waitFor(() => expect(teamTab()).toHaveAttribute("aria-selected", "true"));
+      act(() => lastProjectContentProps().toggleShowRequests());
+      expect(userContextValue.setNotificationsRead).not.toHaveBeenCalled();
+    });
+
+    it("marks them read with the legacy modal when the toggle is off", async () => {
+      setWindowUrl("/projects/test-project?show_join_requests=true");
+      renderProjectPage({ notifications: [wantsToJoin] });
+
+      await waitFor(() => expect(userContextValue.setNotificationsRead).toHaveBeenCalled());
+      expect(userContextValue.setNotificationsRead.mock.calls[0][1]).toEqual([wantsToJoin]);
+    });
+  });
+});
+
+describe("ProjectPageRoot leaving the team", () => {
+  const lastProjectContentProps = () =>
+    mockProjectContent.mock.calls[mockProjectContent.mock.calls.length - 1][0];
+  const member = { ...me, permission: ROLE_TYPES.read_only_type };
+
+  const leave = async (onMembersRefreshed = jest.fn()) => {
+    mockApiRequest.mockImplementation(({ url }: any) =>
+      url === "/api/projects/test-project/leave/"
+        ? Promise.resolve({ status: 200, data: {} })
+        : Promise.resolve({ data: {} })
+    );
+    renderProjectPage({ project: makeProject({ team: [creator, member] }), onMembersRefreshed });
+    act(() => lastProjectContentProps().leaveProject());
+    fireEvent.click(await screen.findByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(mockRedirect).toHaveBeenCalled());
+    return mockRedirect.mock.calls[0];
+  };
+
+  it("stays on the team tab when leaving from there", async () => {
+    window.location.hash = "#team";
+    const [path, , hash] = await leave();
+    expect(path).toBe("/projects/test-project");
+    expect(hash).toBe("team");
+  });
+
+  it("reloads the team members before redirecting", async () => {
+    window.location.hash = "#team";
+    const onMembersRefreshed = jest.fn().mockResolvedValue(undefined);
+    await leave(onMembersRefreshed);
+    expect(onMembersRefreshed).toHaveBeenCalled();
+    expect(onMembersRefreshed.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRedirect.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("goes to the project page without a tab otherwise", async () => {
+    const [path, , hash] = await leave();
+    expect(path).toBe("/projects/test-project");
+    expect(hash).toBeUndefined();
   });
 });

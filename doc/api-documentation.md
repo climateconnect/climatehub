@@ -291,8 +291,26 @@ ClimateConnect API supports two authentication methods:
 - `POST /api/projects/` - Create project
 - `PUT /api/projects/{slug}/` - Update project
 - `POST /api/send_message/` - Send chat message
-- `GET /api/notifications/` - Your notifications
+- `GET /api/notifications/` - Your notifications (unread only; see *Notification payload* below)
 - Most `POST`, `PUT`, `PATCH`, `DELETE` operations
+
+### Notification payload
+
+`GET /api/notifications/` and `POST /api/set_user_notifications_read/` return notifications with a `notification_type` number (see `Notification.NOTIFICATION_TYPES` in the backend). Join request notifications:
+
+| Type | Meaning | Recipient |
+|---|---|---|
+| 9 | someone wants to join | project admins |
+| 10 | request accepted | requester |
+| 18 | request declined | requester |
+| 19 | request accepted by another admin | other admins |
+| 20 | request declined by another admin | other admins |
+
+Fields used by these types (all additive, `null` when not applicable):
+- `project.project_type`: the project type object (`type_id`: `project`, `idea` or `event`), on every notification that carries a `project`.
+- `membership_request_id`: id of the join request (types 9, 10, 18, 19, 20).
+- `membership_request_decided_by_name`: full name of the admin who decided, for types 19 and 20 only.
+- `membership_requester`: the requester's profile stub (existing).
 
 ### Checking If Authentication Is Required
 

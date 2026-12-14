@@ -20,7 +20,10 @@ from climateconnect_api.utility.notification import (
     # send_out_live_notification,
     create_follower_notification,
 )
-from organization.utility.project import get_common_related_hub
+from organization.utility.project import (
+    get_common_related_hub,
+    get_project_admin_creators,
+)
 from django.contrib.auth.models import User
 from organization.models import ProjectMember
 from organization.models.content import ProjectComment
@@ -195,6 +198,54 @@ def create_project_join_request_approval_notification(request_id):
         membership_request=request,
     )
     create_user_notification(request.user, notification)
+
+
+def create_project_join_request_rejection_notification(request_id):
+    """
+    Creates a notification about a rejected request to join a project to the requester.
+    :param request_id: Id of the rejected MembershipRequest
+    :type request_id: int
+    """
+    request = MembershipRequests.objects.get(id=request_id)
+    notification = Notification.objects.create(
+        notification_type=Notification.PROJECT_JOIN_REQUEST_REJECTED,
+        membership_request=request,
+    )
+    create_user_notification(request.user, notification)
+
+
+def create_project_join_request_outcome_admin_notification(request_id, approved):
+    """
+    Tells the other admins of the project that a join request was decided.
+    The deciding admin (request.decided_by) and the requester are not notified.
+    All recipients share one Notification; who decided is read from the request.
+    :param request_id: Id of the decided MembershipRequest
+    :type request_id: int
+    :param approved: True if the request was approved, False if it was rejected
+    :type approved: bool
+    """
+    request = MembershipRequests.objects.select_related("target_project").get(
+        id=request_id
+    )
+    excluded_user_ids = {request.decided_by_id, request.user_id}
+    recipients = [
+        admin
+        for admin in get_project_admin_creators(request.target_project)
+        if admin.id not in excluded_user_ids
+    ]
+    if not recipients:
+        return
+
+    notification = Notification.objects.create(
+        notification_type=(
+            Notification.PROJECT_JOIN_REQUEST_APPROVED_ADMINS
+            if approved
+            else Notification.PROJECT_JOIN_REQUEST_REJECTED_ADMINS
+        ),
+        membership_request=request,
+    )
+    for admin in recipients:
+        create_user_notification(admin, notification)
 
 
 def create_project_like_notification(project_like):

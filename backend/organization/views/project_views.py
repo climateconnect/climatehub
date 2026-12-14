@@ -108,7 +108,7 @@ from organization.serializers.project import (
     ProjectStubSerializer,
 )
 from organization.serializers.project_types import ProjectTypesSerializer
-from organization.utility import MembershipTarget
+from organization.utility import MembershipTarget, RequestStatus
 from organization.utility.cache import generate_project_ranking_cache_key
 from organization.utility.follow import (
     get_list_of_project_followers,
@@ -122,6 +122,8 @@ from organization.utility.notification import (
     create_project_comment_reply_notification,
     create_project_join_request_approval_notification,
     create_project_join_request_notification,
+    create_project_join_request_outcome_admin_notification,
+    create_project_join_request_rejection_notification,
     create_project_like_notification,
     get_mentions,
 )
@@ -2099,19 +2101,41 @@ class ManageJoinProjectView(RetrieveUpdateDestroyAPIView):
                     f"membership request action <{request_action}> is not implemented"
                 )
             with transaction.atomic():
-                if request_action == "approve":
+                # Lock the request and check again: another admin may have
+                # decided it since the check above.
+                locked_request = MembershipRequests.objects.select_for_update().get(
+                    id=request_manager.membership_request.id
+                )
+                if locked_request.request_status != RequestStatus.PENDING.value:
+                    return Response(
+                        {"message": "Request has already been decided"},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                request_manager.membership_request = locked_request
+
+                approved = request_action == "approve"
+                if approved:
                     request_manager.approve_request(decided_by=request.user)
                     create_project_join_request_approval_notification(
                         request_id=request_id
                     )
                 else:
                     request_manager.reject_request(decided_by=request.user)
+                    create_project_join_request_rejection_notification(
+                        request_id=request_id
+                    )
+                create_project_join_request_outcome_admin_notification(
+                    request_id=request_id, approved=approved
+                )
                 clear_project_join_request_notifications(request_id=request_id)
 
             return Response(
                 data={"message": "Operation succeeded"}, status=status.HTTP_200_OK
             )
         except Exception:
+            logger.exception(
+                "Deciding join request %s (%s) failed", request_id, request_action
+            )
             return Response(
                 {"message": f"Internal Server Error"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,

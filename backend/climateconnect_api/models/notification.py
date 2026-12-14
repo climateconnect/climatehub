@@ -13,7 +13,7 @@ from organization.models.likes import ProjectLike
 
 class Notification(models.Model):
     # When editing this: make sure all entries are still at the correct index afterwards
-    # After making a change here you'll also have to update NOTIFICATION_TYPES in frontend/src/components/communication/notifications/Notification.js
+    # After making a change here you'll also have to update NOTIFICATION_TYPES in frontend/src/components/communication/notifications/Notification.tsx
     BROADCAST = 0
     PRIVATE_MESSAGE = 1
     PROJECT_COMMENT = 2
@@ -32,6 +32,9 @@ class Notification(models.Model):
     PERSON_JOINED_IDEA = 15
     ORGANIZATION_FOLLOWER = 16
     ORG_PROJECT_PUBLISHED = 17
+    PROJECT_JOIN_REQUEST_REJECTED = 18
+    PROJECT_JOIN_REQUEST_APPROVED_ADMINS = 19
+    PROJECT_JOIN_REQUEST_REJECTED_ADMINS = 20
     NOTIFICATION_TYPES = (
         (BROADCAST, "broadcast"),
         (PRIVATE_MESSAGE, "private_message"),
@@ -51,6 +54,15 @@ class Notification(models.Model):
         (PERSON_JOINED_IDEA, "person_joined_idea"),
         (ORGANIZATION_FOLLOWER, "organization_follower"),
         (ORG_PROJECT_PUBLISHED, "org_project_published"),
+        (PROJECT_JOIN_REQUEST_REJECTED, "project_join_request_rejected"),
+        (
+            PROJECT_JOIN_REQUEST_APPROVED_ADMINS,
+            "project_join_request_approved_admins",
+        ),
+        (
+            PROJECT_JOIN_REQUEST_REJECTED_ADMINS,
+            "project_join_request_rejected_admins",
+        ),
     )
 
     notification_type = models.IntegerField(

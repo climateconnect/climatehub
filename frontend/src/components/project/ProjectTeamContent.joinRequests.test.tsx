@@ -12,12 +12,11 @@ import ROLE_TYPES from "../../../public/data/role_types";
 
 let mockQuery: any = {};
 const mockReplace = jest.fn();
-let mockAsPath = "/projects/proj?join_request=9";
 jest.mock("next/router", () => ({
   useRouter: () => ({
     query: mockQuery,
     pathname: "/projects/[id]",
-    asPath: mockAsPath,
+    asPath: "/projects/proj",
     replace: mockReplace,
   }),
 }));
@@ -54,11 +53,7 @@ const renderTeam = (permission, onMembersRefreshed = jest.fn()) =>
   render(
     <ThemeProvider theme={theme}>
       <UserContext.Provider value={{ locale: "en", user: { id: 1 } } as any}>
-        <ProjectTeamContent
-          project={project(permission)}
-          handleReadNotifications={jest.fn()}
-          onMembersRefreshed={onMembersRefreshed}
-        />
+        <ProjectTeamContent project={project(permission)} onMembersRefreshed={onMembersRefreshed} />
       </UserContext.Provider>
     </ThemeProvider>
   );
@@ -103,15 +98,29 @@ describe("ProjectTeamContent join requests", () => {
   it("removes the param and keeps the hash when the dialog is closed", async () => {
     setToggle(true);
     mockQuery = { join_request: "9" };
-    mockAsPath = "/projects/proj?foo=1&join_request=9";
-    window.location.hash = "#team";
+    window.history.replaceState(null, "", "/projects/proj?foo=1&join_request=9#team");
     renderTeam(ROLE_TYPES.all_type);
     fireEvent.click(await screen.findByText("close-dialog"));
-    expect(mockReplace).toHaveBeenCalledWith("/projects/proj?foo=1#team", undefined, {
-      shallow: true,
-      scroll: false,
-    });
-    window.location.hash = "";
+    expect(screen.queryByText("dialog-9")).not.toBeInTheDocument();
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      "/projects/proj?foo=1#team"
+    );
+    // No route change, so the page isn't reloaded or re-rendered.
+    expect(mockReplace).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("opens the dialog from the list without changing the URL", async () => {
+    setToggle(true);
+    window.history.replaceState(null, "", "/projects/proj#team");
+    renderTeam(ROLE_TYPES.all_type);
+    fireEvent.click(await screen.findByText("Alice A"));
+    expect(await screen.findByText("dialog-5")).toBeInTheDocument();
+    expect(window.location.search).toBe("");
+    expect(mockReplace).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("close-dialog"));
+    expect(screen.queryByText("dialog-5")).not.toBeInTheDocument();
+    window.history.replaceState(null, "", "/");
   });
 
   it("reloads the list and refreshes members after an approval", async () => {
@@ -136,7 +145,6 @@ describe("ProjectTeamContent join button", () => {
         <UserContext.Provider value={{ locale: "en", user } as any}>
           <ProjectTeamContent
             project={{ ...project(ROLE_TYPES.all_type), ...projectOverrides }}
-            handleReadNotifications={jest.fn()}
             handleSendProjectJoinRequest={jest.fn()}
             requestedToJoinProject={false}
           />
@@ -153,21 +161,157 @@ describe("ProjectTeamContent join button", () => {
 
   it("shows the button to logged-in users who are not on the team", () => {
     renderWithJoin({ id: 2 });
-    expect(screen.getByRole("button", { name: "Join team" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Join" })).toBeInTheDocument();
   });
 
   it("shows the button to logged-out users", () => {
     renderWithJoin(null);
-    expect(screen.getByRole("button", { name: "Join team" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Join" })).toBeInTheDocument();
   });
 
   it("hides the button for team members", () => {
     renderWithJoin({ id: 1 });
-    expect(screen.queryByRole("button", { name: "Join team" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Join" })).not.toBeInTheDocument();
   });
 
   it("hides the button on events", () => {
     renderWithJoin({ id: 2 }, { project_type: { type_id: "event" } });
-    expect(screen.queryByRole("button", { name: "Join team" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Join" })).not.toBeInTheDocument();
+  });
+});
+
+describe("ProjectTeamContent marking notifications read", () => {
+  // Types: 9 = join_project_request, 10 = project_join_request_approved, 19 = ..._approved_admins
+  const notification = (id, type, requestId) => ({
+    id,
+    notification_type: type,
+    membership_request_id: requestId,
+    project: { url_slug: "proj" },
+  });
+
+  const renderWithNotifications = (notifications) => {
+    const setNotificationsRead = jest.fn().mockResolvedValue(undefined);
+    const refreshNotifications = jest.fn().mockResolvedValue(undefined);
+    render(
+      <ThemeProvider theme={theme}>
+        <UserContext.Provider
+          value={
+            {
+              locale: "en",
+              user: { id: 1 },
+              notifications,
+              setNotificationsRead,
+              refreshNotifications,
+            } as any
+          }
+        >
+          <ProjectTeamContent project={project(ROLE_TYPES.all_type)} />
+        </UserContext.Provider>
+      </ThemeProvider>
+    );
+    return setNotificationsRead;
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery = {};
+    (getMembershipRequests as jest.Mock).mockResolvedValue([]);
+  });
+
+  it("does not mark the approval notification read when the team tab mounts", async () => {
+    setToggle(true);
+    const setNotificationsRead = renderWithNotifications([notification(1, 10, 9)]);
+    await waitFor(() => expect(getMembershipRequests).toHaveBeenCalled());
+    expect(setNotificationsRead).not.toHaveBeenCalled();
+  });
+
+  it("marks only the opened request's 'wants to join' notification read", async () => {
+    setToggle(true);
+    mockQuery = { join_request: "9" };
+    const opened = notification(1, 9, 9);
+    const setNotificationsRead = renderWithNotifications([
+      opened,
+      notification(2, 9, 8),
+      notification(3, 19, 9),
+    ]);
+    await waitFor(() => expect(setNotificationsRead).toHaveBeenCalledTimes(1));
+    expect(setNotificationsRead).toHaveBeenCalledWith("token", [opened], "en");
+  });
+
+  it("does not retry when the notification comes back unread", async () => {
+    setToggle(true);
+    mockQuery = { join_request: "9" };
+    const setNotificationsRead = jest.fn().mockResolvedValue(undefined);
+    const ui = (notifications) => (
+      <ThemeProvider theme={theme}>
+        <UserContext.Provider
+          value={
+            {
+              locale: "en",
+              user: { id: 1 },
+              notifications,
+              setNotificationsRead,
+              refreshNotifications: jest.fn().mockResolvedValue(undefined),
+            } as any
+          }
+        >
+          <ProjectTeamContent project={project(ROLE_TYPES.all_type)} />
+        </UserContext.Provider>
+      </ThemeProvider>
+    );
+    const { rerender } = render(ui([notification(1, 9, 9)]));
+    await waitFor(() => expect(setNotificationsRead).toHaveBeenCalledTimes(1));
+    // A failed read call leaves it unread; the refresh returns a new list with it.
+    rerender(ui([notification(1, 9, 9)]));
+    await waitFor(() => expect(getMembershipRequests).toHaveBeenCalled());
+    expect(setNotificationsRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks nothing read without an opened request", async () => {
+    setToggle(true);
+    const setNotificationsRead = renderWithNotifications([notification(1, 9, 9)]);
+    await waitFor(() => expect(getMembershipRequests).toHaveBeenCalled());
+    expect(setNotificationsRead).not.toHaveBeenCalled();
+  });
+
+  it("marks nothing read when the toggle is off", () => {
+    setToggle(false);
+    mockQuery = { join_request: "9" };
+    const setNotificationsRead = renderWithNotifications([notification(1, 9, 9)]);
+    expect(setNotificationsRead).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProjectTeamContent leave button", () => {
+  const renderWithLeave = (user, leaveProject = jest.fn()) => {
+    render(
+      <ThemeProvider theme={theme}>
+        <UserContext.Provider value={{ locale: "en", user } as any}>
+          <ProjectTeamContent
+            project={project(ROLE_TYPES.read_only_type)}
+            leaveProject={leaveProject}
+          />
+        </UserContext.Provider>
+      </ThemeProvider>
+    );
+    return leaveProject;
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery = {};
+    setToggle(false);
+    (getMembershipRequests as jest.Mock).mockResolvedValue([]);
+  });
+
+  it("lets team members leave", () => {
+    const leaveProject = renderWithLeave({ id: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Leave team" }));
+    expect(leaveProject).toHaveBeenCalled();
+  });
+
+  it("is hidden for people who are not on the team", () => {
+    renderWithLeave({ id: 2 });
+    expect(screen.queryByRole("button", { name: "Leave team" })).not.toBeInTheDocument();
   });
 });

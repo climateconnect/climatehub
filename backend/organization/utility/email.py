@@ -358,8 +358,10 @@ def send_join_project_request_email(user, request, requester, notification, hub_
         - ``RequesterName``    — full name of the user who requested to join
         - ``FirstName``        — recipient's (the admin's) first name
         - ``ProjectName``      — name of the project
-        - ``url``              — language-aware link to the project page that opens
-          the join requests (``?show_join_requests=true``, plus ``&hub=`` for hub users)
+        - ``url``              — language-aware link to the project page. With the
+          ``PROJECT_JOIN_REQUEST_CONFIRMATION`` toggle on it opens this request
+          (``?join_request={id}``), otherwise the join requests
+          (``?show_join_requests=true``); plus ``&hub=`` for hub users
         - ``RequesterMessage`` — the optional message the requester wrote, as plain
           text exactly as stored (no escaping, no ``<br>``).  Always present;
           an empty string when the request has no message (``""`` or ``NULL``).
@@ -385,10 +387,17 @@ def send_join_project_request_email(user, request, requester, notification, hub_
         "de": "{} möchte bei deinem Project mitmachen".format(requester_name),
     }
 
+    # Imported lazily so this module stays importable during app loading.
+    from feature_toggles.utility import is_feature_enabled_for_current_environment
+
     base_url = settings.FRONTEND_URL
-    url_ending = (
-        "/projects/" + request.target_project.url_slug + "?show_join_requests=true"
-    )
+    if is_feature_enabled_for_current_environment(
+        "PROJECT_JOIN_REQUEST_CONFIRMATION", default=False
+    ):
+        query = f"?join_request={request.id}"
+    else:
+        query = "?show_join_requests=true"
+    url_ending = "/projects/" + request.target_project.url_slug + query
     if hub_url:
         url_ending = url_ending + "&hub=" + hub_url
 
