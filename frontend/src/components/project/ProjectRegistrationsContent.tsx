@@ -24,6 +24,7 @@ import StopCircleIcon from "@mui/icons-material/StopCircle";
 import DangerousIcon from "@mui/icons-material/Dangerous";
 import EmailOutlinedIcon from "@mui/icons-material/EmailOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
+import CheckIcon from "@mui/icons-material/Check";
 import SearchIcon from "@mui/icons-material/Search";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import {
@@ -33,6 +34,7 @@ import {
   GridColumnMenuProps,
   GridFooterContainer,
   GridPagination,
+  GridToolbarColumnsButton,
   GridToolbarContainer,
   GridToolbarExport,
 } from "@mui/x-data-grid";
@@ -122,6 +124,18 @@ type ToolbarProps = {
   printFields: string[];
 };
 
+// Columns that exist only for export/layout; never offered in the column panel.
+const NON_TOGGLEABLE_COLUMNS = [
+  "user_thumbnail_image",
+  "registered_at_iso",
+  "cancelled_at_iso",
+  "cancellation_reason",
+  "__actions__",
+];
+
+const getTogglableColumns = (columns: GridColDef[]) =>
+  columns.map((c) => c.field).filter((f) => !NON_TOGGLEABLE_COLUMNS.includes(f));
+
 function CustomColumnMenu(props: GridColumnMenuProps) {
   return <GridColumnMenu {...props} slots={{ columnMenuColumnsItem: null }} />;
 }
@@ -199,7 +213,8 @@ function RegistrationsToolbar({
           {emailGuestsLabel}
         </Button>
       )}
-      <Box sx={{ flex: "0 0 auto", display: "flex" }}>
+      <Box sx={{ flex: "0 0 auto", display: "flex", flexWrap: "nowrap" }}>
+        <GridToolbarColumnsButton />
         <GridToolbarExport
           csvOptions={{ fileName: csvFileName, fields: csvFields }}
           printOptions={{ hideFooter: true, hideToolbar: true, fields: printFields }}
@@ -428,8 +443,14 @@ export default function ProjectRegistrationsContent({
   const statusConfig = STATUS_CONFIG[eventRegistration.status];
   const StatusIcon = statusConfig.icon;
 
-  // Custom field export columns — hidden from the grid, included in CSV/print
+  // Custom field columns — hidden by default, selectable via the column panel, always in CSV/print
   const customFields = [...(eventRegistration.fields ?? [])].sort((a, b) => a.order - b.order);
+
+  // Inventory fields expand into two columns; the header shows a localised suffix
+  const inventorySuffixLabel: Record<string, string> = {
+    "-item": ` - ${texts.registration_inventory_column_item}`,
+    "-amount": ` - ${texts.registration_inventory_column_amount}`,
+  };
 
   const customFieldColumns: GridColDef[] = [];
   const customFieldColumnNames: string[] = [];
@@ -444,11 +465,42 @@ export default function ProjectRegistrationsContent({
       customFieldColumnNames.push(colName);
       customFieldColumns.push({
         field: colName,
-        headerName: `${field.label}${columnSpec[i].columnSuffix}`,
-        width: 0,
+        headerName: `${field.label}${inventorySuffixLabel[columnSpec[i].columnSuffix] ?? ""}`,
+        // One line with ellipsis; the full text is in a tooltip
+        renderHeader: (params) => (
+          <Tooltip title={params.colDef.headerName ?? ""} arrow>
+            <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
+              {params.colDef.headerName}
+            </Typography>
+          </Tooltip>
+        ),
+        width: 180,
+        minWidth: 120,
         sortable: false,
         filterable: false,
         disableColumnMenu: true,
+        renderCell: (params) => {
+          const value = (params.value as string) ?? "";
+          const cancelled = !!(params.row as EventRegistration).cancelled_at;
+          const color = cancelled ? "text.disabled" : undefined;
+          if (!value) return null;
+          if (field.field_type === "checkbox") {
+            if (value !== "TRUE") return null;
+            const label = texts.registration_checkbox_checked as string;
+            return (
+              <Tooltip title={label} arrow>
+                <CheckIcon fontSize="small" titleAccess={label} sx={{ color }} />
+              </Tooltip>
+            );
+          }
+          return (
+            <Tooltip title={value} arrow>
+              <Typography variant="body2" noWrap sx={{ color }}>
+                {value}
+              </Typography>
+            </Tooltip>
+          );
+        },
         valueGetter: (_value, row) => {
           const typedRow = row as EventRegistration;
           const answerForField = typedRow.field_answers.find((a) => a.field === field.id);
@@ -549,6 +601,7 @@ export default function ProjectRegistrationsContent({
                 [
                   {
                     field: "user_thumbnail_image",
+                    hideable: false,
                     headerName: "",
                     width: 56,
                     sortable: false,
@@ -575,6 +628,7 @@ export default function ProjectRegistrationsContent({
                   },
                   {
                     field: "user_first_name",
+                    hideable: false,
                     headerName: texts.first_name,
                     flex: 1,
                     minWidth: 120,
@@ -589,6 +643,7 @@ export default function ProjectRegistrationsContent({
                   },
                   {
                     field: "user_last_name",
+                    hideable: false,
                     headerName: texts.last_name,
                     flex: 1,
                     minWidth: 120,
@@ -628,6 +683,7 @@ export default function ProjectRegistrationsContent({
                   {
                     // Hidden column — ISO 8601 registration timestamp for CSV export
                     field: "registered_at_iso",
+                    hideable: false,
                     headerName: "Registration date (ISO)",
                     width: 0,
                     sortable: false,
@@ -679,6 +735,7 @@ export default function ProjectRegistrationsContent({
                   {
                     // Hidden column — ISO 8601 cancellation timestamp for CSV export
                     field: "cancelled_at_iso",
+                    hideable: false,
                     headerName: "Cancellation date (ISO)",
                     width: 0,
                     sortable: false,
@@ -690,6 +747,7 @@ export default function ProjectRegistrationsContent({
                   {
                     // Hidden column — cancellation reason for CSV export
                     field: "cancellation_reason",
+                    hideable: false,
                     headerName: "Cancellation reason",
                     width: 0,
                     sortable: false,
@@ -700,6 +758,7 @@ export default function ProjectRegistrationsContent({
                   ...customFieldColumns,
                   {
                     field: "__actions__",
+                    hideable: false,
                     headerName: "",
                     width: 88,
                     sortable: false,
@@ -768,6 +827,25 @@ export default function ProjectRegistrationsContent({
                 footer: RegistrationsFooter,
               }}
               slotProps={{
+                // No search field: an event has at most 15 custom fields
+                columnsManagement: {
+                  getTogglableColumns,
+                  autoFocusSearchField: false,
+                  searchInputProps: { sx: { display: "none" } },
+                },
+                // Keep long field titles from stretching the panel: fixed width, 2 lines max
+                panel: {
+                  sx: {
+                    "& .MuiDataGrid-columnsManagement": { width: 340, maxWidth: "80vw" },
+                    "& .MuiDataGrid-columnsManagementRow .MuiFormControlLabel-label": {
+                      display: "-webkit-box",
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: "vertical",
+                      overflow: "hidden",
+                      overflowWrap: "anywhere",
+                    },
+                  },
+                },
                 toolbar: {
                   search,
                   onSearchChange: setSearch,
