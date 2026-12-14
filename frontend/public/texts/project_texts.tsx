@@ -2206,6 +2206,14 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       en: "Yes",
       de: "Ja",
     },
+    registration_inventory_column_item: {
+      en: "item",
+      de: "Artikel",
+    },
+    registration_inventory_column_amount: {
+      en: "amount",
+      de: "Menge",
+    },
     view_registration_answers: {
       en: "View answers",
       de: "Antworten anzeigen",

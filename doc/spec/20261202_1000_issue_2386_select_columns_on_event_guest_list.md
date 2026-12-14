@@ -1,15 +1,17 @@
 # Event guest list: let organisers choose which columns to show (incl. custom registration fields)
 
-**Status**: DRAFT (open questions for the maintainer below)
+**Status**: READY (open questions decided, see below)
 **Type**: Feature, small, frontend only (no backend change, no API change, no migration)
 **Date created**: 2026-12-02
 **GitHub Issue**: [#2386](https://github.com/climateconnect/climatehub/issues/2386) "Allow user to select which column to display on the event guest list"
 
 **Touches** (areas, not a design):
 - `frontend/src/components/project/ProjectRegistrationsContent.tsx` (guest list `DataGrid`, toolbar, column definitions)
-- `frontend/src/utils/resolveRegistrationFieldAnswer.ts` (existing string resolver, reused)
+- `frontend/src/utils/resolveRegistrationFieldAnswer.ts` (existing string resolver, reused; comment only)
 - `frontend/src/components/project/ProjectRegistrationsContent.test.tsx`
-- `frontend/public/texts/project_texts.tsx` (only if a new text is needed)
+- `frontend/src/components/project/ProjectPageRoot.tsx` (registrations tab hidden without `display:none`)
+- `frontend/pages/projects/[projectId]/index.tsx` (`minWidth: 0` on the main column)
+- `frontend/public/texts/project_texts.tsx` (checkbox "Yes" label, localised inventory column suffixes)
 - Docs: any `doc/mosy/` flow for event registration that Archie identifies
 
 ---
@@ -53,10 +55,11 @@ All data is already in the browser: the registrations endpoint returns every gue
 ### AC-1: Column selector
 
 1. The guest list offers a way to open the MUI column selection panel (for example `GridToolbarColumnsButton` in the toolbar, and/or re-enabling the "Columns" item in the column menu). Either is acceptable; one clearly discoverable entry point is required.
-2. The selector lists: first name, last name, seats (only when seats are relevant, as today), registration date, status, and **one entry per custom field column**.
+2. The selector lists: first name, last name, seats (visible by default only when seats are relevant, as today; always selectable, which is harmless), registration date, status, and **one entry per custom field column**.
 3. The selector does **not** list technical columns: avatar, row actions, `registered_at_iso`, `cancelled_at_iso`, `cancellation_reason`. These stay hidden/non-toggleable (`hideable: false`), and keep being included in CSV export as today.
 4. The panel's labels are localised (en/de) through the DataGrid locale text already in use.
 5. Toggling a column shows/hides it immediately, without reloading data.
+6. The panel has no search field (MUI shows one by default; an event has at most 15 custom fields, so it is not needed). It is hidden via `searchInputProps` and `autoFocusSearchField: false`, which also keeps the mobile keyboard from popping up.
 
 ### AC-2: Custom field cells fit the grid
 
@@ -72,13 +75,14 @@ For a visible custom field column, the cell renders by field type:
 
 1. Unanswered fields render an empty cell, never `undefined`/"null".
 2. Cells of cancelled registrations use the existing disabled styling.
-3. Column header is the field label (plus suffix for inventory), long labels truncate without breaking the layout.
+3. Column header is the field `label` (organiser-chosen, unique per event, max 30 characters; the same name used in the CSV), never the guest-facing title or description. Inventory columns get a localised suffix: `{label} - item` / `{label} - amount` (de: `Artikel` / `Menge`). Long labels truncate without breaking the layout.
+   - MUI uses `colDef.headerName` for the grid header, the column panel and the CSV/print header alike, so the localised suffix is in the CSV header too. This is the one intended export change: `Food-item` becomes `Food - item` (de `Food - Artikel`), matching the CSV's already localised first/last name headers. The internal column ids keep `custom_field_<id>-item` / `-amount`.
 4. The **exported value stays the plain string** from `resolveAnswerToStrings` (e.g. `TRUE`/`FALSE`), not the icon. Rendering is done in `renderCell`; the `valueGetter` keeps returning the string.
 
 ### AC-3: Defaults
 
 1. With nothing selected, the guest list looks as today (custom fields not shown) **unless** the maintainer decides otherwise (Open Question 1).
-2. Columns the organiser shows or hides do not change the CSV/print output (`csvFields`/`printFields` unchanged).
+2. Columns the organiser shows or hides do not change the CSV/print output (`csvFields`/`printFields` unchanged). The only export change is the inventory header suffix (AC-2.3).
 
 ### AC-4: Layout and responsiveness
 
@@ -108,11 +112,13 @@ Run `yarn lint`, `yarn format`, `yarn check-types` and `yarn test` before report
 - Keep `@mui/x-data-grid` v7 (community edition). Do not rely on Pro/Premium features.
 - User-facing strings go through `public/texts` (en/de); prefer DataGrid's built-in locale texts.
 - Styling with `styled()`/`sx`, no `@mui/styles`.
-- Do not change export behaviour or file format.
+- Do not change export behaviour or file format (exception: localised inventory header suffix, AC-2.3).
 
 ---
 
 ## Open Questions (for the maintainer)
+
+**Decisions (2026-12-14, Harald):** 1. hidden by default. 2. not persisted (state kept while on the page). 3. only technical columns are withheld; `cancellation_reason` stays export-only. 4. export always contains everything. 5. false/unanswered checkbox renders an empty cell, true a check mark with an accessible "Yes" label. Additionally: column names use the field `label` (AC-2.3), inventory suffix is localised everywhere incl. CSV, the panel search is removed, seats stay selectable.
 
 1. **Default visibility**: keep all custom fields hidden by default (today), or show them by default (up to some number)? Showing all up to 15 fields makes the grid very wide. Recommendation: keep hidden by default.
 2. **Persistence**: should the chosen columns survive a page reload (e.g. `localStorage` per project/event), or reset on every visit? Recommendation: not in v1; the grid state is kept while on the page. Persisting is an easy follow-up.
@@ -144,9 +150,12 @@ Run `yarn lint`, `yarn format`, `yarn check-types` and `yarn test` before report
 | Date | Entry |
 |---|---|
 | 2026-12-02 | Spec drafted from issue #2386 and a review of `ProjectRegistrationsContent.tsx` and `resolveRegistrationFieldAnswer.ts`. Finding: custom field columns already exist as hidden export-only columns, but no UI can show them (no toolbar columns button; column menu "Columns" item removed). Open questions listed for the maintainer. |
+| 2026-12-14 | Implemented. Review found the first implementation used the field title/checkbox description as `headerName`, which also changed the CSV headers (long, possibly duplicate). Changed back to `label`; added localised inventory suffix and removed the panel search. |
+| 2026-12-14 | Layout fixes found in browser testing. (1) Pre-existing (also on master): the grid is rendered in a `display:none` tab when the page opens on another tab; it measures width 0 and its flex column headers stay collapsed (~20px) after switching to the registrations tab, and again after every round trip. The registrations tab is now hidden with `visibility:hidden; height:0` so the grid keeps its width. (2) With many visible columns the main column grew and squeezed the sidebar (AC-4.1); `MainContent` got `minWidth: 0` so the grid scrolls inside. Checked at 1400px and 390px. |
 
 ## Revision History
 
 | Version | Date | Changes |
 |---|---|---|
 | 0.1 (Draft) | 2026-12-02 | First draft. |
+| 0.2 | 2026-12-14 | Open questions decided; header naming by `label`, localised inventory suffix (also in CSV), no panel search. |

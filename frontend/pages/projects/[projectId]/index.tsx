@@ -33,6 +33,8 @@ const MainContent = styled("div", {
   shouldForwardProp: (prop) => prop !== "$showSimilarProjects",
 })<{ $showSimilarProjects: boolean }>(({ theme, $showSimilarProjects }) => ({
   width: $showSimilarProjects ? "80%" : "100%",
+  // Let wide content (e.g. the guest list grid) scroll inside instead of widening the page
+  minWidth: 0,
   [theme.breakpoints.down("lg")]: {
     width: "100%",
   },

@@ -110,27 +110,28 @@ describe("ProjectRegistrationsContent – seats", () => {
 });
 
 describe("ProjectRegistrationsContent – column selector", () => {
+  // Labels are the organiser-chosen column names; titles/descriptions are the guest-facing texts.
   const fields: any[] = [
     {
       id: 1,
-      label: "Checkbox 1",
+      label: "Veggie",
       field_type: "checkbox",
       order: 1,
-      settings: { description: "<p>Vegetarian</p>" },
+      settings: { description: "<p>I would like a vegetarian meal</p>" },
     },
     {
       id: 2,
-      label: "Single choice 1",
-      settings: { title: "Diet" },
+      label: "Diet",
+      settings: { title: "Which diet do you follow?" },
       field_type: "option_select",
       order: 2,
       options: [{ id: 10, title: "Vegan" }],
     },
-    { id: 3, label: "Text 1", field_type: "text", order: 3, settings: { title: "Note" } },
+    { id: 3, label: "Note", field_type: "text", order: 3, settings: { title: "Anything else?" } },
     {
       id: 4,
-      label: "Inventory 1",
-      settings: { title: "Food" },
+      label: "Food",
+      settings: { title: "What do you bring?" },
       field_type: "inventory",
       order: 4,
       options: [{ id: 11, title: "Salad" }],
@@ -145,7 +146,7 @@ describe("ProjectRegistrationsContent – column selector", () => {
           { field: 1, value_boolean: true },
           { field: 2, value_option: 10 },
           { field: 3, value_text: "Hello there" },
-          { field: 4, value_option: 11, value_number: 2 },
+          { field: 4, value_option: 11, value_number: 7 },
         ],
       },
       { ...makeRow(2, "Bob", 1), field_answers: [{ field: 1, value_boolean: false }] },
@@ -169,46 +170,54 @@ describe("ProjectRegistrationsContent – column selector", () => {
     expect(screen.getByText("Vegan")).toBeInTheDocument();
   });
 
-  it("decodes HTML entities in checkbox titles", async () => {
-    mockApiRequest.mockResolvedValue({ data: rowsWithAnswers() });
-    renderContent(
-      makeRegistration({
-        fields: [
-          {
-            id: 1,
-            label: "Checkbox 1",
-            field_type: "checkbox",
-            order: 1,
-            settings: { description: "<p>Vegetarian &amp; vegan&nbsp;meal</p>" },
-          } as any,
-        ],
-      })
-    );
-    await waitFor(() => expect(screen.getByText("Ada")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /columns/i }));
+  it("names custom columns by field label, not by title or description", async () => {
+    const panel = await openPanel();
+    expect(within(panel).getByRole("checkbox", { name: "Veggie" })).toBeInTheDocument();
     expect(
-      await screen.findByRole("checkbox", { name: "Vegetarian & vegan meal" })
-    ).toBeInTheDocument();
+      within(panel).queryByRole("checkbox", { name: "I would like a vegetarian meal" })
+    ).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("checkbox", { name: "Which diet do you follow?" })
+    ).not.toBeInTheDocument();
   });
 
-  it("lists inventory item and amount, but no technical columns", async () => {
+  it("does not show a search field in the panel", async () => {
+    await openPanel();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+
+  it("lists inventory item and amount with a localised suffix and shows their values", async () => {
     const panel = await openPanel();
-    expect(within(panel).getByLabelText("Food-item")).toBeInTheDocument();
-    expect(within(panel).getByLabelText("Food-amount")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByLabelText("Food - item"));
+    fireEvent.click(within(panel).getByLabelText("Food - amount"));
+    expect(screen.getByRole("columnheader", { name: "Food - item" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Food - amount" })).toBeInTheDocument();
+    expect(screen.getByText("Salad")).toBeInTheDocument();
+    expect(screen.getByText("7")).toBeInTheDocument();
+  });
+
+  it("never offers technical columns, not even via show all", async () => {
+    const panel = await openPanel();
+    for (const name of [
+      "Registration date (ISO)",
+      "Cancellation date (ISO)",
+      "Cancellation reason",
+    ]) {
+      expect(within(panel).queryByRole("checkbox", { name })).not.toBeInTheDocument();
+    }
+    fireEvent.click(within(panel).getByRole("checkbox", { name: /show\/hide all/i }));
+    expect(screen.getByRole("columnheader", { name: "Diet" })).toBeInTheDocument();
     expect(
-      within(panel).queryByRole("checkbox", { name: "Registration date (ISO)" })
+      screen.queryByRole("columnheader", { name: "Registration date (ISO)" })
     ).not.toBeInTheDocument();
     expect(
-      within(panel).queryByRole("checkbox", { name: "Cancellation date (ISO)" })
-    ).not.toBeInTheDocument();
-    expect(
-      within(panel).queryByRole("checkbox", { name: "Cancellation reason" })
+      screen.queryByRole("columnheader", { name: "Cancellation reason" })
     ).not.toBeInTheDocument();
   });
 
   it("renders a check mark for true only, and text for text answers", async () => {
     const panel = await openPanel();
-    fireEvent.click(within(panel).getByLabelText("Vegetarian"));
+    fireEvent.click(within(panel).getByLabelText("Veggie"));
     fireEvent.click(within(panel).getByLabelText("Note"));
     expect(screen.getAllByRole("img", { name: "Yes" })).toHaveLength(1);
     expect(screen.getByText("Hello there")).toBeInTheDocument();

@@ -41,10 +41,10 @@ export function findOption(
 
 /**
  * Resolves a single RegistrationFieldAnswer to a human-readable string
- * for CSV/print export.
+ * for the guest list grid and CSV/print export.
  *
  * Returns an array because inventory fields expand into two columns
- * ({label}-item and {label}-amount).
+ * (suffix "-item" and "-amount", used in the column ids; the headers show a localised suffix).
  */
 export function resolveAnswerToStrings(
   field: RegistrationField,

@@ -44,14 +44,8 @@ import Cookies from "universal-cookie";
 import { apiRequest, getLocalePrefix } from "../../../public/lib/apiOperations";
 
 import getTexts from "../../../public/texts/texts";
-import {
-  EventRegistrationData,
-  Project,
-  RegistrationField,
-  RegistrationFieldAnswer,
-} from "../../types";
+import { EventRegistrationData, Project, RegistrationFieldAnswer } from "../../types";
 import { resolveAnswerToStrings } from "../../utils/resolveRegistrationFieldAnswer";
-import { decodeHtmlEntities } from "../../utils/plainText";
 import { sumActiveSeats } from "../../utils/eventRegistrationHelpers";
 import UserContext from "../context/UserContext";
 import CancelGuestRegistrationModal, { RegistrationInfo } from "./CancelGuestRegistrationModal";
@@ -141,19 +135,6 @@ const NON_TOGGLEABLE_COLUMNS = [
 
 const getTogglableColumns = (columns: GridColDef[]) =>
   columns.map((c) => c.field).filter((f) => !NON_TOGGLEABLE_COLUMNS.includes(f));
-
-/**
- * Organiser-facing name of a custom field: the title they typed (option/inventory/time slot/text)
- * or the checkbox description (sanitized HTML, tags stripped). `label` is only an internal
- * default like "Checkbox 1", so it is the last fallback.
- */
-function getFieldDisplayName(field: RegistrationField): string {
-  const raw = field.field_type === "checkbox" ? field.settings?.description : field.settings?.title;
-  const text = decodeHtmlEntities((raw ?? "").replace(/<[^>]*>/g, " "))
-    .replace(/\s+/g, " ")
-    .trim();
-  return text || field.label;
-}
 
 function CustomColumnMenu(props: GridColumnMenuProps) {
   return <GridColumnMenu {...props} slots={{ columnMenuColumnsItem: null }} />;
@@ -465,6 +446,12 @@ export default function ProjectRegistrationsContent({
   // Custom field columns — hidden by default, selectable via the column panel, always in CSV/print
   const customFields = [...(eventRegistration.fields ?? [])].sort((a, b) => a.order - b.order);
 
+  // Inventory fields expand into two columns; the header shows a localised suffix
+  const inventorySuffixLabel: Record<string, string> = {
+    "-item": ` - ${texts.registration_inventory_column_item}`,
+    "-amount": ` - ${texts.registration_inventory_column_amount}`,
+  };
+
   const customFieldColumns: GridColDef[] = [];
   const customFieldColumnNames: string[] = [];
 
@@ -478,8 +465,8 @@ export default function ProjectRegistrationsContent({
       customFieldColumnNames.push(colName);
       customFieldColumns.push({
         field: colName,
-        headerName: `${getFieldDisplayName(field)}${columnSpec[i].columnSuffix}`,
-        // One line with ellipsis; the full text is in a tooltip. headerName stays complete for CSV.
+        headerName: `${field.label}${inventorySuffixLabel[columnSpec[i].columnSuffix] ?? ""}`,
+        // One line with ellipsis; the full text is in a tooltip
         renderHeader: (params) => (
           <Tooltip title={params.colDef.headerName ?? ""} arrow>
             <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
@@ -840,7 +827,12 @@ export default function ProjectRegistrationsContent({
                 footer: RegistrationsFooter,
               }}
               slotProps={{
-                columnsManagement: { getTogglableColumns },
+                // No search field: an event has at most 15 custom fields
+                columnsManagement: {
+                  getTogglableColumns,
+                  autoFocusSearchField: false,
+                  searchInputProps: { sx: { display: "none" } },
+                },
                 // Keep long field titles from stretching the panel: fixed width, 2 lines max
                 panel: {
                   sx: {

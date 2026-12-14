@@ -778,7 +778,7 @@ export default function ProjectPageRoot({
           />
         </TabContent>
         {showRegistrationsTab && (
-          <TabContent value={tabValue} index={1}>
+          <TabContent value={tabValue} index={1} keepWidth>
             <ProjectRegistrationsContent
               project={project}
               eventRegistration={currentEventRegistration}
@@ -906,7 +906,16 @@ export default function ProjectPageRoot({
   );
 }
 
-function TabContent({ value, index, children }) {
+// keepWidth: hide without display:none so a DataGrid inside keeps its width. With
+// display:none it measures 0 and its column headers stay collapsed when shown again.
+function TabContent({ value, index, children, keepWidth = false }) {
+  if (keepWidth && value !== index) {
+    return (
+      <div aria-hidden style={{ visibility: "hidden", height: 0, overflow: "hidden" }}>
+        {children}
+      </div>
+    );
+  }
   return <div hidden={value !== index}>{children}</div>;
 }
 
