@@ -42,7 +42,7 @@ export default function AuthEmailStep({
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const texts = getTexts({ page: "profile", locale: locale, hubName: hubUrl });
+  const texts = getTexts({ page: "profile", locale: locale, hubUrl: hubUrl });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

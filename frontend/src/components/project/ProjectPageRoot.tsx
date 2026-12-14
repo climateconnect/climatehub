@@ -117,6 +117,7 @@ export default function ProjectPageRoot({
   showSimilarProjects,
   handleHideContent,
   requestedToJoinProject,
+  openJoinRequestId,
   handleJoinRequest,
   hubSupporters,
   hubPage,
@@ -131,7 +132,7 @@ export default function ProjectPageRoot({
   const token = cookies.get("auth_token");
   const tabContentRef = useRef(null);
   const tabContentContainerSpaceToRight = ElementSpaceToRight({ el: tabContentRef.current });
-  const { locale, pathName, user, ReactGA } = useContext(UserContext);
+  const { locale, user, ReactGA } = useContext(UserContext);
   const texts = getTexts({
     locale: locale,
     page: "project",
@@ -359,19 +360,12 @@ export default function ProjectPageRoot({
       });
       return false;
     }
-    // Get the actual project name from the URL, removing any query params
-    // and projects/ prefix. For example,
-    // "/projects/Anotherproject6?projectId=Anotherproject6" -> "Anotherproject6"
-    const projectName = pathName.split("/")[2].split("?")[0];
-    // Also strip any trailing '#' too.
-    const strippedProjectName = projectName.endsWith("#") ? projectName.slice(0, -1) : projectName;
-
     const token = cookies.get("auth_token");
 
     try {
-      await apiRequest({
+      const resp = await apiRequest({
         method: "post",
-        url: `/api/projects/${strippedProjectName}/request_membership/${user.url_slug}/`,
+        url: `/api/projects/${project.url_slug}/request_membership/${user.url_slug}/`,
         payload: {
           // Without a message (legacy flow, toggle off) an empty message is sent
           message: message ?? "",
@@ -388,7 +382,7 @@ export default function ProjectPageRoot({
         message: texts.your_request_has_been_sent,
         success: true,
       });
-      handleJoinRequest(true);
+      handleJoinRequest(true, resp?.data?.requestId ?? null);
       return true;
     } catch (error) {
       if (!error?.response) console.error(error);
@@ -466,29 +460,24 @@ export default function ProjectPageRoot({
     setConfirmDialogOpen({ ...confirmDialogOpen, like: false });
   };
 
+  // Feedback in the snackbar and the team reloaded in place, so the user stays on
+  // the tab they left from and the URL doesn't change.
   const leaveProject = async () => {
     try {
-      const resp = await apiRequest({
+      await apiRequest({
         method: "post",
         url: "/api/projects/" + project.url_slug + "/leave/",
         payload: {},
         token: token,
         locale: locale,
       });
-      console.log(resp);
-      if (resp.status === 200)
-        setMessage({
-          message: <span>{texts.you_have_successfully_left_the_project}</span>,
-          messageType: "success",
-        });
-      redirect(`/projects/${project.url_slug}`, {
-        message: texts.you_have_successfully_left_the_project,
-      });
+      showFeedbackMessage({ message: texts.you_have_left_the_project_team, success: true });
+      if (onMembersRefreshed) await onMembersRefreshed();
     } catch (e) {
-      console.log(e?.response?.data?.message);
-      setMessage({
-        message: <span>{e?.response?.data?.message}</span>,
-        messageType: "error",
+      if (!e?.response) console.error(e);
+      showFeedbackMessage({
+        message: e?.response?.data?.message ?? texts.something_went_wrong,
+        error: true,
       });
     }
   };
@@ -626,13 +615,14 @@ export default function ProjectPageRoot({
   const [showRequesters, setShowRequesters] = useState(false);
   const toggleShowRequests = () => {
     if (joinRequestsEnabled) {
-      // The open requests are listed on the team tab; the legacy modal isn't used
+      // The open requests are listed on the team tab; the legacy modal isn't used.
+      // Their notifications stay unread until the admin opens the request itself.
       handleTabChange(null, typesByTabValue.indexOf("team"));
       projectTabsRef.current?.scrollIntoView?.();
     } else {
       setShowRequesters(!showRequesters);
+      handleReadNotifications(NOTIFICATION_TYPES.indexOf("join_project_request"));
     }
-    handleReadNotifications(NOTIFICATION_TYPES.indexOf("join_project_request"));
   };
 
   const [gotParams, setGotParams] = useState(false);
@@ -799,8 +789,12 @@ export default function ProjectPageRoot({
         <TabContent value={tabValue} index={showRegistrationsTab ? 2 : 1}>
           <ProjectTeamContent
             project={project}
-            handleReadNotifications={handleReadNotifications}
             onMembersRefreshed={onMembersRefreshed}
+            handleSendProjectJoinRequest={handleSendProjectJoinRequest}
+            requestedToJoinProject={requestedToJoinProject}
+            openJoinRequestId={openJoinRequestId}
+            onJoinRequestWithdrawn={() => handleJoinRequest(false)}
+            leaveProject={requestLeaveProject}
           />
         </TabContent>
 
@@ -852,12 +846,10 @@ export default function ProjectPageRoot({
       <ConfirmDialog
         open={confirmDialogOpen.leave}
         onClose={onConfirmDialogClose}
-        title={texts.do_you_really_want_to_leave_this_project}
+        title={texts.leave_team_confirm_title}
         text={
           <DialogText>
-            {texts.are_you_sure_that_you_want_to_leave_this_project}
-            <br />
-            {texts.you_wont_be_part_of_the_team_anymore}
+            {texts.leave_team_confirm_text}
             {project?.team?.length === 1 && (
               <Typography color="error">
                 <b>{texts.you_are_the_only_member_of_this_project}</b>

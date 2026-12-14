@@ -1,14 +1,20 @@
 import React, { createContext, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
-import { getAllHubs, getHubslugFromUrl } from "../../../public/lib/hubOperations";
+import { getAllHubs, getHubSlugsFromQuery } from "../../../public/lib/hubOperations";
 import { getHubData } from "../../../public/lib/getHubData";
 import getHubTheme from "../../themes/fetchHubTheme";
 import { HubData, HubListItem, LocaleType } from "../../types";
 
 export interface HubContextValue {
   /** Active hub slug derived from the URL. On sub-hub pages this is the
-   *  composed slug (e.g. "perth_energy"), on parent-hub pages the raw slug. */
+   *  parent hub's slug (e.g. "perth"): it drives navigation, branding and
+   *  `?hub=` links, which are the same for a hub and its sub-hubs. */
   hubUrl: string;
+  /** Slug the browse data is scoped to. On sub-hub pages this is the
+   *  composed slug (e.g. "perth_energy"), otherwise the same as `hubUrl`. */
+  browseHubSlug: string;
+  /** Sub-hub path segment (e.g. "energy") on sub-hub pages. */
+  subHubSegment?: string;
   /** Full active hub object, when one is set. */
   hubData: HubData | null;
   /** Active hub theme, when a hub is active and a theme exists. */
@@ -19,6 +25,7 @@ export interface HubContextValue {
 
 const defaultHubContextValue: HubContextValue = {
   hubUrl: "",
+  browseHubSlug: "",
   hubData: null,
   hubTheme: null,
   hubs: [],
@@ -45,7 +52,10 @@ export function HubProvider({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const hubUrl = getHubslugFromUrl(router.query) || "";
+  const hubSlugs = getHubSlugsFromQuery(router.query);
+  const hubUrl = hubSlugs.hubUrl || "";
+  const browseHubSlug = hubSlugs.browseHubSlug || "";
+  const subHubSegment = hubSlugs.subHubSegment;
   const [hubs, setHubs] = useState<any[]>(initialHubs ?? []);
   const [hubData, setHubData] = useState<HubData | null>(null);
   const [hubTheme, setHubTheme] = useState<any | null>(null);
@@ -100,6 +110,13 @@ export function HubProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hubUrl]);
 
-  const value: HubContextValue = { hubUrl, hubData, hubTheme, hubs };
+  const value: HubContextValue = {
+    hubUrl,
+    browseHubSlug,
+    subHubSegment,
+    hubData,
+    hubTheme,
+    hubs,
+  };
   return <HubContext.Provider value={value}>{children}</HubContext.Provider>;
 }

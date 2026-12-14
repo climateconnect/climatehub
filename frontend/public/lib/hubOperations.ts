@@ -2,6 +2,7 @@ import { apiRequest, getLocalePrefix } from "./apiOperations";
 import { GetServerSidePropsContext } from "next";
 import { getHubData } from "./getHubData";
 import { LocaleType } from "../../src/types";
+import { getParentHubSlug } from "./hubSlug";
 
 /**
  * Factory that creates a `getServerSideProps` function for a static hub landing page.
@@ -37,11 +38,31 @@ export function extractHubUrlsFromContext(ctx: GetServerSidePropsContext) {
   return { hubUrl, subHub: hubUrl + "_" + subHub };
 }
 
-export function getHubslugFromUrl(query) {
-  const hubUrl = query.hubUrl || query.hub;
-  if (!hubUrl || !query.subHub) return hubUrl;
-  const sub = Array.isArray(query.subHub) ? query.subHub[0] : query.subHub;
-  return hubUrl + "_" + sub;
+const firstValue = (value) => (Array.isArray(value) ? value[0] : value);
+
+/**
+ * Resolves the active hub from the route query (path `hubUrl` preferred,
+ * `?hub=` fallback).
+ *
+ * - `hubUrl`: the (parent) hub slug. It identifies the hub for navigation,
+ *   branding and `?hub=` links, so on sub-hub pages it is the parent hub.
+ * - `browseHubSlug`: the slug the browse data is scoped to, i.e. the composed
+ *   sub-hub slug (e.g. "perth_energy") on sub-hub pages.
+ * - `subHubSegment`: the sub-hub path segment (e.g. "energy"), if any.
+ */
+export function getHubSlugsFromQuery(
+  query
+): { hubUrl?: string; browseHubSlug?: string; subHubSegment?: string } {
+  const slug = firstValue(query.hubUrl) || firstValue(query.hub);
+  if (!slug) return {};
+  const subHubSegment = query.hubUrl ? firstValue(query.subHub) : undefined;
+  if (subHubSegment) {
+    return { hubUrl: slug, browseHubSlug: slug + "_" + subHubSegment, subHubSegment };
+  }
+  // A `?hub=` link may still carry a sub-hub slug (links created before the
+  // parent hub was used for `?hub=`); outside the hub routes only the parent matters.
+  const hubUrl = getParentHubSlug(slug);
+  return { hubUrl, browseHubSlug: hubUrl };
 }
 
 export async function getAllHubs(locale: any, just_sector_hubs?: boolean) {

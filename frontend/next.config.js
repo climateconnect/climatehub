@@ -6,12 +6,6 @@ const withBundleAnalyzer = require("@next/bundle-analyzer")({
 
 require("dotenv").config();
 
-const {
-  isWasseraktionswochenEnabled,
-  WASSERAKTIONSWOCHEN_PATH,
-  WASSERAKTIONSWOCHEN_PARENT_SLUG,
-} = require("./public/data/wasseraktionswochen_config");
-
 const LOCATION_HUBS = (process.env.LOCATION_HUBS || "").split(",").filter(Boolean);
 
 // Hosts that permanently redirect to https://climatehub.org (regex, anchored by Next.js)
@@ -196,15 +190,6 @@ module.exports = withBundleAnalyzer({
         permanent: true,
       },
     ];
-
-    // Conditionally add Wasseraktionswochen redirect
-    if (isWasseraktionswochenEnabled()) {
-      existingRedirects.push({
-        source: `/projects/${WASSERAKTIONSWOCHEN_PARENT_SLUG}`,
-        destination: WASSERAKTIONSWOCHEN_PATH,
-        permanent: false,
-      });
-    }
 
     const domainRedirects = [
       // 1. Potsdam project shortcuts on potsdam.climateconnect.earth

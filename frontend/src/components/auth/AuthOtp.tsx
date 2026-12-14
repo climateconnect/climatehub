@@ -47,7 +47,7 @@ export default function AuthOtp({
   showHeader = true,
 }: AuthOtpProps) {
   const { locale, signIn, ReactGA } = useContext(UserContext);
-  const texts = getTexts({ page: "profile", locale, hubName: hubUrl });
+  const texts = getTexts({ page: "profile", locale, hubUrl: hubUrl });
   const [sessionKey, setSessionKey] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [isLoading, setIsLoading] = useState(false);

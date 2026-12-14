@@ -148,7 +148,7 @@ export default function ShareProjectCallToAction({
     locale: locale,
     //getTexts expects a full Project, but only project.name is used for text interpolation here
     project: { name: projectName } as Project,
-    hubName: hubName,
+    hubUrl: hubName,
   });
   const projectTypeTexts = getProjectTypeTexts(texts);
   const typeId = projectTypeId ?? "project";

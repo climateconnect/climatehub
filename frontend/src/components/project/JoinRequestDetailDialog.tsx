@@ -86,7 +86,14 @@ type Props = {
 
 type LoadError = "not_found" | "no_permission" | "other" | null;
 
-const STATUS_COLOR = { pending: "warning", approved: "success", rejected: "error" } as const;
+const STATUS_COLOR = {
+  pending: "warning",
+  approved: "success",
+  rejected: "error",
+  // neutral grey (theme chip variant), so it isn't read as a rejection; "default"
+  // would use the theme's dark teal action.selected with dark text
+  withdrawn: "secondary",
+} as const;
 
 export default function JoinRequestDetailDialog({
   open,
@@ -311,7 +318,9 @@ export default function JoinRequestDetailDialog({
                 onClick={handleRespond}
                 startIcon={responding ? <CircularProgress size={14} /> : undefined}
               >
-                {texts.respond_to_join_request}
+                {request.response_chat_uuid
+                  ? texts.go_to_join_request_chat
+                  : texts.respond_to_join_request}
               </RespondButton>
             )}
             {!decided && (

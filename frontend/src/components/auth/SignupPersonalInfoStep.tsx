@@ -60,7 +60,7 @@ export default function SignupPersonalInfoStep({
   isEventSignup = false,
 }: SignupPersonalInfoStepProps) {
   const { locale, ReactGA } = useContext(UserContext);
-  const texts = getTexts({ page: "profile", locale: locale, hubName: hubUrl });
+  const texts = getTexts({ page: "profile", locale: locale, hubUrl: hubUrl });
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [location, setLocation] = useState<any>(null);

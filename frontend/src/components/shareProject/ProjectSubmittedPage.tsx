@@ -39,7 +39,7 @@ export default function ProjectSubmittedPage({
     locale: locale,
     user: user,
     url_slug: url_slug,
-    hubName: hubName,
+    hubUrl: hubName,
   });
   const projectTypeTexts = getProjectTypeTexts(texts);
   const typeId = projectTypeId ?? "project";

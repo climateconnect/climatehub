@@ -9,13 +9,8 @@ const mockGetHubData = jest.fn();
 const mockGetHubTheme = jest.fn();
 
 jest.mock("../../../public/lib/hubOperations", () => ({
+  ...jest.requireActual("../../../public/lib/hubOperations"),
   getAllHubs: (...args: any[]) => mockGetAllHubs(...args),
-  getHubslugFromUrl: (query: any) => {
-    const hubUrl = query.hubUrl || query.hub;
-    if (!hubUrl || !query.subHub) return hubUrl;
-    const sub = Array.isArray(query.subHub) ? query.subHub[0] : query.subHub;
-    return hubUrl + "_" + sub;
-  },
 }));
 jest.mock("../../../public/lib/getHubData", () => ({
   getHubData: (...args: any[]) => mockGetHubData(...args),
@@ -69,10 +64,22 @@ describe("HubProvider", () => {
     await settleHubFetch(result);
   });
 
-  it("resolves the composed slug on a sub-hub path", async () => {
+  it("keeps the parent hub on a sub-hub path and scopes the browse data to the sub-hub", async () => {
     setRouter({ hubUrl: "erlangen", subHub: "zerowaste" });
     const { result } = renderHubContext([]);
-    expect(result.current.hubUrl).toBe("erlangen_zerowaste");
+    expect(result.current.hubUrl).toBe("erlangen");
+    expect(result.current.browseHubSlug).toBe("erlangen_zerowaste");
+    expect(result.current.subHubSegment).toBe("zerowaste");
+    await settleHubFetch(result);
+    // hub data and theme are the parent hub's
+    expect(mockGetHubData).toHaveBeenCalledWith("erlangen", "en");
+    expect(mockGetHubTheme).toHaveBeenCalledWith("erlangen");
+  });
+
+  it("reduces a sub-hub slug in ?hub= to the parent hub", async () => {
+    setRouter({ hub: "erlangen_zerowaste" });
+    const { result } = renderHubContext([]);
+    expect(result.current.hubUrl).toBe("erlangen");
     await settleHubFetch(result);
   });
 

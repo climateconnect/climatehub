@@ -57,5 +57,27 @@ msgstr ""
 msgid "Permission Denied"
 msgstr ""
 
+#: organization/views/organization_views.py:283
+#: organization/views/organization_views.py:300
+msgid "Organisation not found:"
+msgstr "Organisation nicht gefunden:"
+
+#: organization/views/organization_views.py:337
+msgid "Parent organisation not found for organisation"
+msgstr "Mutterorganisation der Organisation nicht gefunden"
+
+#: organization/views/organization_views.py:389
+msgid "Passed organisation tag id does not exists: "
+msgstr "Dieser Organisationstyp existiert nicht: "
+
+#: organization/views/organization_views.py:392
+msgid "Successfully updated organisation."
+msgstr "Organisation erfolgreich bearbeitet"
+
+#: organization/utility/requests.py
+#, python-format
+msgid "Join request for %(project_name)s"
+msgstr "Mitmachanfrage für %(project_name)s"
+
 #~ msgid "Bad request"
 #~ msgstr "Fehlerhafte Anfrage"

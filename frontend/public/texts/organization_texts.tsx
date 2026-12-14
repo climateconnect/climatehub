@@ -4,10 +4,10 @@ import { getLocalePrefix } from "../lib/apiOperations";
 import getLanguageNames from "../data/languageNames";
 import { appHref } from "../lib/appLink";
 
-export default function getOrganizationTexts({ organization, locale, user, hubName }) {
+export default function getOrganizationTexts({ organization, locale, user, hubUrl }) {
   const org_lang_name = getLanguageNames(organization?.language, locale);
   const profileOrganizationsUrl = appHref(`/profiles/${user?.url_slug}#organizations`, {
-    hubUrl: hubName,
+    hubUrl: hubUrl,
     locale,
   });
   return {

@@ -118,7 +118,7 @@ const project = {
 
 const handleJoinRequest = jest.fn();
 
-function renderProjectPage() {
+function renderProjectPage(pathName = "/projects/test-project") {
   return render(
     <ThemeProvider theme={theme}>
       <UserContext.Provider
@@ -126,7 +126,7 @@ function renderProjectPage() {
           {
             locale: "en",
             user: me,
-            pathName: "/projects/test-project",
+            pathName,
             notifications: [],
             setNotificationsRead: jest.fn(),
             refreshNotifications: jest.fn(),
@@ -197,7 +197,22 @@ describe("ProjectPageRoot join request payload", () => {
     expect(request.payload.message).not.toBe(OLD_DEFAULT_TEXT);
     expect(JSON.stringify(request.payload)).not.toContain(OLD_DEFAULT_TEXT);
     expect(request.payload.user_availability).toBe("4");
-    await waitFor(() => expect(handleJoinRequest).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(handleJoinRequest).toHaveBeenCalledWith(true, null));
+  });
+
+  it("passes the new request's id on, so the team tab shows it without a reload", async () => {
+    mockApiRequest.mockResolvedValue({ data: { requestId: 55 } });
+    renderProjectPage();
+    fireEvent.click(screen.getByRole("button", { name: "send typed message" }));
+    await waitFor(() => expect(handleJoinRequest).toHaveBeenCalledWith(true, 55));
+  });
+
+  it("uses the project slug, not the URL, when the page has a tab hash", async () => {
+    renderProjectPage("/projects/test-project#team");
+    fireEvent.click(screen.getByRole("button", { name: "send without message" }));
+
+    await waitFor(() => expect(joinRequestCalls()).toHaveLength(1));
+    expect(joinRequestCalls()[0].url).toBe("/api/projects/test-project/request_membership/me/");
   });
 
   it("posts an empty message when the confirmation dialog sends no text", async () => {

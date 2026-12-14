@@ -13,8 +13,9 @@ class Command(BaseCommand):
     help = (
         "Deletes project membership requests that contradict the membership: "
         "APPROVED requests whose user has no active ProjectMember row, so former "
-        "members can request to join again, and PENDING or REJECTED requests whose "
-        "user is an active member, left over from admins adding them directly."
+        "members can request to join again, and PENDING, REJECTED or WITHDRAWN "
+        "requests whose user is an active member, left over from admins adding "
+        "them directly. WITHDRAWN requests of non-members are kept as history."
     )
 
     def add_arguments(self, parser):
@@ -53,11 +54,12 @@ class Command(BaseCommand):
                 ).filter(~Exists(has_active_member)),
             ),
             (
-                "open or rejected request of active member",
+                "open, rejected or withdrawn request of active member",
                 project_requests.filter(
                     request_status__in=[
                         RequestStatus.PENDING.value,
                         RequestStatus.REJECTED.value,
+                        RequestStatus.WITHDRAWN.value,
                     ]
                 ).filter(Exists(has_active_member)),
             ),

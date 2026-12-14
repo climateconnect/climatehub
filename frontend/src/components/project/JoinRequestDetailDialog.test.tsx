@@ -153,6 +153,37 @@ describe("JoinRequestDetailDialog", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
   });
 
+  it("shows a withdrawn request read-only to admins, with Respond", async () => {
+    mockRespondEnabled = true;
+    mockedGet.mockResolvedValue({
+      ...baseRequest,
+      request_status: "withdrawn",
+      decided_at: "2026-11-02T10:00:00Z",
+      decided_by: null,
+      is_admin: true,
+    });
+    renderDialog();
+    expect(await screen.findByText(/Withdrawn on/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/ by/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Respond" })).toBeInTheDocument();
+  });
+
+  it("shows a withdrawn request read-only to the requester", async () => {
+    mockRespondEnabled = true;
+    mockedGet.mockResolvedValue({
+      ...baseRequest,
+      request_status: "withdrawn",
+      decided_at: "2026-11-02T10:00:00Z",
+      is_admin: false,
+    });
+    renderDialog();
+    expect(await screen.findByText(/Withdrawn on/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Respond" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+  });
+
   it("shows no message placeholder when empty", async () => {
     mockedGet.mockResolvedValue({ ...baseRequest, message: "", decided_by: null, is_admin: true });
     renderDialog();
@@ -220,6 +251,8 @@ describe("JoinRequestDetailDialog", () => {
       });
       renderDialog();
       expect(await screen.findByText("Conversation started")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Go to chat" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Respond" })).not.toBeInTheDocument();
     });
 
     it("renders no button when the toggle is off or the viewer is not an admin", async () => {

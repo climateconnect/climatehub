@@ -3,7 +3,7 @@ import { styled } from "@mui/material/styles";
 import AccountBoxIcon from "@mui/icons-material/AccountBox";
 import LocationOnIcon from "@mui/icons-material/LocationOn";
 import { useRouter } from "next/router";
-import React, { useCallback, useContext, useEffect, useState } from "react";
+import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import Cookies from "universal-cookie";
 
 import ROLE_TYPES from "../../../public/data/role_types";
@@ -19,8 +19,27 @@ import { JOIN_REQUESTS_CHANGED_EVENT } from "../../../public/lib/joinRequestOper
 import { getMembershipRequests } from "../../../public/lib/projectOperations";
 import JoinRequestDetailDialog from "./JoinRequestDetailDialog";
 import OpenJoinRequestsList, { OpenJoinRequest } from "./OpenJoinRequestsList";
+import OwnJoinRequest from "./OwnJoinRequest";
+import JoinButton, { showJoinButton } from "./Buttons/JoinButton";
+import { replaceUrlKeepingRouterState } from "../../utils/replaceUrl";
 
 const EditButton = styled(Button)(({ theme }) => ({
+  float: "right",
+  marginBottom: theme.spacing(1),
+}));
+
+const LeaveButton = styled(Button)(({ theme }) => ({
+  float: "right",
+  marginBottom: theme.spacing(1),
+  marginLeft: theme.spacing(1),
+  background: theme.palette.error.main,
+  color: "white",
+  "&:hover": {
+    backgroundColor: theme.palette.error.main,
+  },
+}));
+
+const StyledJoinButton = styled(JoinButton)(({ theme }) => ({
   float: "right",
   marginBottom: theme.spacing(1),
 }));
@@ -59,8 +78,18 @@ function getTeamWithAdditionalInfo(team, texts) {
   });
 }
 
-export default function TeamContent({ project, handleReadNotifications, onMembersRefreshed }: any) {
-  const { user, locale } = useContext(UserContext);
+export default function TeamContent({
+  project,
+  onMembersRefreshed,
+  handleSendProjectJoinRequest,
+  requestedToJoinProject,
+  openJoinRequestId,
+  onJoinRequestWithdrawn,
+  leaveProject,
+}: any) {
+  const { user, locale, notifications, setNotificationsRead, refreshNotifications } = useContext(
+    UserContext
+  );
   const { hubUrl } = useContext(HubContext);
   const texts = getTexts({ page: "project", locale: locale });
   const router = useRouter();
@@ -99,18 +128,36 @@ export default function TeamContent({ project, handleReadNotifications, onMember
     setSelectedRequestId(id ?? null);
   }, [joinRequestsEnabled, queryJoinRequest]);
 
-  const setJoinRequestParam = (id: string | number | null) => {
-    setSelectedRequestId(id);
-    // Rebuild the URL from the current one so the tab hash (#team) is preserved.
-    // The tabs set the hash via window.location, which router.asPath doesn't track.
-    const hash = window.location.hash.replace("#", "");
-    const [path, queryString] = router.asPath.split("#")[0].split("?");
-    const params = new URLSearchParams(queryString);
-    if (id == null) params.delete("join_request");
-    else params.set("join_request", String(id));
-    const query = params.toString();
-    const url = path + (query ? "?" + query : "") + (hash ? "#" + hash : "");
-    void router.replace(url, undefined, { shallow: true, scroll: false });
+  // The admin has seen this request, so its "wants to join" notification is done.
+  // Runs again when the notifications arrive after the dialog (deep link on page load).
+  // Each notification is sent only once, so a failed call can't loop via the refresh.
+  const markedReadIds = useRef(new Set<number>());
+  useEffect(() => {
+    if (!joinRequestsEnabled || selectedRequestId == null || !notifications?.length) return;
+    const seen = notifications.filter(
+      (n) =>
+        n.notification_type === NOTIFICATION_TYPES.indexOf("join_project_request") &&
+        String(n.membership_request_id) === String(selectedRequestId) &&
+        !markedReadIds.current.has(n.id)
+    );
+    if (seen.length === 0) return;
+    seen.forEach((n) => markedReadIds.current.add(n.id));
+    void (async () => {
+      await setNotificationsRead(token, seen, locale);
+      await refreshNotifications();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinRequestsEnabled, selectedRequestId, notifications]);
+
+  // Opening from the list only needs state. The ?join_request param is just the trigger
+  // for links; drop it on close so a reload doesn't reopen the dialog. Neither step
+  // changes the route, so the page isn't reloaded or re-rendered.
+  const closeJoinRequest = () => {
+    setSelectedRequestId(null);
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("join_request")) return;
+    url.searchParams.delete("join_request");
+    replaceUrlKeepingRouterState(url.toString());
   };
 
   const handleDecided = async (action: "approve" | "reject") => {
@@ -126,25 +173,33 @@ export default function TeamContent({ project, handleReadNotifications, onMember
       open={selectedRequestId != null}
       projectUrlSlug={project.url_slug}
       requestId={selectedRequestId}
-      onClose={() => setJoinRequestParam(null)}
+      onClose={closeJoinRequest}
       onDecided={handleDecided}
     />
   ) : null;
-  useEffect(() => {
-    const readNotifications = async () => {
-      try {
-        await handleReadNotifications(NOTIFICATION_TYPES.indexOf("project_join_request_approved"));
-      } catch (error) {
-        console.error("Error reading notifications:", error);
-      }
-    };
-    void readNotifications();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+
+  // After a 409 the request may have been approved, so the team may have changed too.
+  const handleOwnRequestWithdrawn = async (alreadyDecided: boolean) => {
+    if (onJoinRequestWithdrawn) onJoinRequestWithdrawn();
+    if (alreadyDecided && onMembersRefreshed) await onMembersRefreshed();
+  };
+
+  const joinButton =
+    handleSendProjectJoinRequest && showJoinButton(project, user) ? (
+      <StyledJoinButton
+        handleSendProjectJoinRequest={handleSendProjectJoinRequest}
+        requestedToJoin={requestedToJoinProject}
+      />
+    ) : null;
 
   // Not logged in
   if (!user) {
-    return <LoginNudge whatToDo={texts.to_see_this_projects_team_members} />;
+    return (
+      <>
+        {joinButton}
+        <LoginNudge whatToDo={texts.to_see_this_projects_team_members} />
+      </>
+    );
   }
 
   // TODO: admin access, review members
@@ -152,11 +207,24 @@ export default function TeamContent({ project, handleReadNotifications, onMember
     return (
       <>
         {dialog}
+        {joinButton}
         {joinRequestsEnabled && isAdmin && (
-          <OpenJoinRequestsList requests={openRequests} onSelect={setJoinRequestParam} />
+          <OpenJoinRequestsList requests={openRequests} onSelect={setSelectedRequestId} />
+        )}
+        {joinRequestsEnabled && requestedToJoinProject && openJoinRequestId != null && (
+          <OwnJoinRequest
+            projectUrlSlug={project.url_slug}
+            requestId={openJoinRequestId}
+            onWithdrawn={handleOwnRequestWithdrawn}
+          />
         )}
         {user && !!project.team.find((m) => m.id === user.id) && (
           <>
+            {leaveProject && (
+              <LeaveButton variant="contained" onClick={leaveProject}>
+                {texts.leave_project}
+              </LeaveButton>
+            )}
             {[ROLE_TYPES.all_type, ROLE_TYPES.read_write_type].includes(
               project.team.find((m) => m.id === user.id).permission
             ) && (

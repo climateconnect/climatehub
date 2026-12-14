@@ -1,6 +1,6 @@
 from rest_framework.exceptions import ValidationError
 
-from chat_messages.models import Participant
+from chat_messages.models import Message, Participant
 from climateconnect_api.models import Role
 from organization.models import (
     Organization,
@@ -28,14 +28,15 @@ ORIGIN_SLUG_FIELDS = (
 def resolve_message_origin(user, chat, data):
     """
     Dispatch on whichever origin_*_url_slug is present in the request data.
-    Returns (origin_type, origin_id), or ("", None) if none is requested.
+    Returns (origin_type, origin_id), or the default origin of the chat if none is
+    requested (see default_message_origin).
     Raises ValidationError if more than one is set or the origin is invalid.
     """
     requested = [field for field in ORIGIN_SLUG_FIELDS if data.get(field)]
     if len(requested) > 1:
         raise ValidationError("Invalid origin: only one origin can be set.")
     if not requested:
-        return "", None
+        return default_message_origin(chat)
     if requested[0] == "origin_organization_url_slug":
         return resolve_organization_origin(
             user, chat, data["origin_organization_url_slug"]
@@ -47,6 +48,25 @@ def resolve_message_origin(user, chat, data):
             user, chat, data["origin_membership_request_id"]
         )
     raise ValidationError("Invalid origin: unsupported origin type.")
+
+
+def default_message_origin(chat):
+    """
+    Origin for a message sent without one. A join request's response chat starts
+    empty if the request had no message, so nothing in it refers to the request.
+    In that case the first message of the chat gets the membership-request origin.
+    Returns ("", None) otherwise.
+    """
+    if chat is None:
+        return "", None
+    membership_request = MembershipRequests.objects.filter(response_chat=chat).first()
+    if membership_request is None:
+        return "", None
+    if Message.objects.filter(
+        message_participant=chat, origin_type=ORIGIN_TYPE_MEMBERSHIP_REQUEST
+    ).exists():
+        return "", None
+    return ORIGIN_TYPE_MEMBERSHIP_REQUEST, membership_request.id
 
 
 def resolve_organization_origin(user, chat, organization_url_slug):

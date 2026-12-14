@@ -41,6 +41,7 @@
 - Extract reusable logic into custom hooks
 
 ### Material-UI v5
+- **UI guidelines**: follow `doc/ui-guidelines.md` (Material Design as baseline, plus our decisions on dialogs, feedback, colours/hub themes and wording). Read it before building UI, and add new UI decisions there
 - Use `@mui/material` imports
 - Style with `styled()` from `@mui/material/styles` or the `sx` prop. `@mui/styles` (`makeStyles`/`withStyles`) was removed (ESLint blocks it; history in `doc/spec/MIGRATION_MUI_STYLE_PLAN.md`). Put continuously changing values (scroll, sizes) in an inline `style`, not in `styled()` props
 - Use theme breakpoints for responsive design
@@ -239,5 +240,6 @@ const DataComponent = () => {
   - `doc/api-documentation.md` - API reference for frontend integration
   - `doc/spec/` - Feature specifications that inform frontend implementation
   - `doc/environment-variables.md` - Complete environment variable reference
+  - `doc/ui-guidelines.md` - UI guidelines (design decisions on top of Material Design)
 
 **Remember**: This frontend serves climate activists working on real climate solutions. Build intuitive, accessible, and performant user interfaces that help people connect and collaborate effectively on climate action.

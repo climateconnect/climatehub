@@ -61,7 +61,7 @@ class TestJoinRequestResponseChat(APITestCase):
             message=message,
         )
 
-    def _respond(self, request_id=None, slug=None):
+    def _respond(self, request_id=None, slug=None, **headers):
         return self.client.post(
             reverse(
                 "organization:respond-to-join-request",
@@ -69,7 +69,8 @@ class TestJoinRequestResponseChat(APITestCase):
                     "url_slug": slug or self.project.url_slug,
                     "request_id": request_id or self.join_request.id,
                 },
-            )
+            ),
+            **headers,
         )
 
     def test_respond_creates_group_chat(self):
@@ -85,6 +86,23 @@ class TestJoinRequestResponseChat(APITestCase):
             Participant.objects.filter(chat=chat).values_list("user_id", flat=True)
         )
         self.assertEqual(users, {self.admin.id, self.admin2.id, self.requester.id})
+
+    def test_chat_title_in_the_admins_language(self):
+        # The frontend sends the UI language of the admin who starts the chat.
+        self.client.force_authenticate(self.admin)
+        self._respond(HTTP_ACCEPT_LANGUAGE="de;q=1.0,en-US;q=0.8,en;q=0.7")
+        self.join_request.refresh_from_db()
+        self.assertEqual(
+            self.join_request.response_chat.name, "Mitmachanfrage für Solar P"
+        )
+
+    def test_chat_title_in_english(self):
+        self.client.force_authenticate(self.admin)
+        self._respond(HTTP_ACCEPT_LANGUAGE="en-US,en;q=0.9")
+        self.join_request.refresh_from_db()
+        self.assertEqual(
+            self.join_request.response_chat.name, "Join request for Solar P"
+        )
 
     def test_seed_message_with_origin(self):
         self.client.force_authenticate(self.admin)
@@ -277,3 +295,45 @@ class TestJoinRequestResponseChat(APITestCase):
             {"origin_membership_request_id": self.join_request.id},
         )
         self.assertEqual(result, (ORIGIN_TYPE_MEMBERSHIP_REQUEST, self.join_request.id))
+
+    def _send(self, user, chat):
+        self.client.force_authenticate(user)
+        with (
+            patch("chat_messages.views.message_views.create_email_notification"),
+            patch("chat_messages.views.message_views.create_user_notification"),
+        ):
+            return self.client.post(
+                reverse(
+                    "chat_messages:send-chat-message-api",
+                    kwargs={"chat_uuid": str(chat.chat_uuid)},
+                ),
+                {"message_content": "Hi, thanks for your request " * 3},
+                format="json",
+            )
+
+    def test_first_message_in_unseeded_chat_gets_request_origin(self):
+        self.join_request.message = ""
+        self.join_request.save()
+        self.client.force_authenticate(self.admin)
+        self._respond()
+        self.join_request.refresh_from_db()
+        chat = self.join_request.response_chat
+        self.assertEqual(self._send(self.admin, chat).status_code, 201)
+        self.assertEqual(self._send(self.requester, chat).status_code, 201)
+        first, second = Message.objects.filter(message_participant=chat).order_by("id")
+        self.assertEqual(first.sender, self.admin)
+        self.assertEqual(first.origin_type, ORIGIN_TYPE_MEMBERSHIP_REQUEST)
+        self.assertEqual(first.origin_id, self.join_request.id)
+        self.assertEqual(second.origin_type, "")
+        self.assertIsNone(second.origin_id)
+
+    def test_reply_in_seeded_chat_gets_no_origin(self):
+        self.client.force_authenticate(self.admin)
+        self._respond()
+        self.join_request.refresh_from_db()
+        chat = self.join_request.response_chat
+        self.assertEqual(self._send(self.admin, chat).status_code, 201)
+        reply = Message.objects.filter(message_participant=chat).latest("id")
+        self.assertEqual(reply.sender, self.admin)
+        self.assertEqual(reply.origin_type, "")
+        self.assertIsNone(reply.origin_id)
