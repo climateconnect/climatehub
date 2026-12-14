@@ -91,7 +91,15 @@ const CAFE = result({
 });
 
 const ERLANGEN_HUB = { url_slug: "erlangen", name: "Erlangen", hub_type: "location hub" };
-const PERTH_HUB = { url_slug: "perth", name: "Perth", hub_type: "custom hub" };
+// As in production: Perth is a location hub (Perth & Kinross) with sector
+// sub-hubs such as perth_energy.
+const PERTH_HUB = { url_slug: "perth", name: "Perth & Kinross", hub_type: "location hub" };
+const PERTH_ENERGY_HUB = {
+  url_slug: "perth_energy",
+  name: "Energy",
+  hub_type: "sector hub",
+  parent_hub: { url_slug: "perth", name: "Perth & Kinross", hub_type: "location hub" },
+};
 
 const setToggles = ({ real = true }: { real?: boolean } = {}) => {
   const values = { LOCATIONIQ_AUTOCOMPLETE: true, LOCATIONIQ_REAL_AUTOCOMPLETE: real };
@@ -246,14 +254,43 @@ describe("LocationSearchBar with the real autocomplete", () => {
     expect(autocompleteCalls()[0].url.includes("hub=erlangen")).toBe(sendsHub);
   });
 
-  it.each<[LocationContext, boolean]>([
-    ["filter", true],
-    ["entity", true],
-    ["personal", false],
-  ])("in the Perth hub, locationContext=%s restricts to the UK: %s", async (context, uk) => {
-    const input = renderSearchBar({ hub: PERTH_HUB, locationContext: context });
+  it.each<[string, any, LocationContext, boolean]>([
+    ["perth", PERTH_HUB, "filter", true],
+    ["perth", PERTH_HUB, "entity", true],
+    ["perth", PERTH_HUB, "personal", false],
+    ["perth_energy", PERTH_ENERGY_HUB, "filter", true],
+    ["perth_energy", PERTH_ENERGY_HUB, "entity", true],
+    ["perth_energy", PERTH_ENERGY_HUB, "personal", false],
+  ])(
+    "in the %s hub, locationContext=%s restricts to the UK: %s",
+    async (_slug, hub, context, uk) => {
+      const input = renderSearchBar({ hub, locationContext: context });
+      await typeAndWait(input, "Perth");
+      expect(autocompleteCalls()[0].url.includes("countrycodes=gb")).toBe(uk);
+    }
+  );
+
+  it("a Perth sub-hub's create/edit form searches the whole UK, without a hub area", async () => {
+    const input = renderSearchBar({ hub: PERTH_ENERGY_HUB, locationContext: "entity" });
+    await typeAndWait(input, "Edinburgh");
+    const url = autocompleteCalls()[0].url;
+    expect(url).toContain("countrycodes=gb");
+    expect(url).not.toContain("hub=");
+  });
+
+  it("doesn't offer Global in a Perth sub-hub's create/edit form", async () => {
+    autocompleteResults = [];
+    const input = renderSearchBar({ hub: PERTH_ENERGY_HUB, locationContext: "entity" });
+    await typeAndWait(input, "Glob");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.queryByText("Global")).not.toBeInTheDocument();
+  });
+
+  it("keeps the legacy paths unchanged: no UK restriction in Perth sub-hubs", async () => {
+    setToggles({ real: false });
+    const input = renderSearchBar({ hub: PERTH_ENERGY_HUB, locationContext: "entity" });
     await typeAndWait(input, "Perth");
-    expect(autocompleteCalls()[0].url.includes("countrycodes=gb")).toBe(uk);
+    expect(autocompleteCalls()[0].url).not.toContain("countrycodes=gb");
   });
 
   it("rewrites perthshire through the alias", async () => {
@@ -411,7 +448,6 @@ describe("'Outside the hub' info text", () => {
   it.each<[string, RenderArgs]>([
     ["hub filters", { hub: ERLANGEN_HUB, locationContext: "filter" }],
     ["signup / edit profile", { hub: ERLANGEN_HUB, locationContext: "personal" }],
-    ["the Perth hub", { hub: PERTH_HUB, locationContext: "entity" }],
     ["outside hubs", { locationContext: "entity" }],
     ["a disabled field", { hub: ERLANGEN_HUB, locationContext: "entity", disabled: true }],
   ])("never shows and never checks in %s", async (_label, args) => {
@@ -420,6 +456,31 @@ describe("'Outside the hub' info text", () => {
     await advance(100);
     expect(coverageCalls()).toHaveLength(0);
     expect(screen.queryByTestId("location-outside-hub-info")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["the Perth hub", PERTH_HUB, "perth", "Perth & Kinross"],
+    // Perth sub-hubs are named after Perth & Kinross, whose area they share.
+    ["a Perth sub-hub", PERTH_ENERGY_HUB, "perth_energy", "Perth & Kinross"],
+    // Any other sub-hub of a location hub keeps its own name (spec §3.3).
+    [
+      "another location hub's sub-hub",
+      {
+        url_slug: "erlangen_energy",
+        name: "Erlangen Energy",
+        hub_type: "sector hub",
+        parent_hub: { url_slug: "erlangen", name: "Erlangen", hub_type: "location hub" },
+      },
+      "erlangen_energy",
+      "Erlangen Energy",
+    ],
+  ])("shows in %s, like in any location hub", async (_label, hub, slug, hubName) => {
+    const input = renderSearchBar({ hub, locationContext: "entity" });
+    await selectFirst(input);
+
+    const info = await screen.findByTestId("location-outside-hub-info");
+    expect(info).toHaveTextContent(`outside the ${hubName} ClimateHub`);
+    expect(coverageCalls()[0].url).toBe(`/api/hubs/${slug}/location_coverage/`);
   });
 
   it("shows nothing if the check fails", async () => {

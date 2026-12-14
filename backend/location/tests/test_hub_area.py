@@ -18,9 +18,14 @@ from rest_framework.test import APIClient
 
 from hubs.models import Hub
 from hubs.views.hub_views import HubLocationCoverageThrottle
-from location.hub_area import get_hub_viewbox, location_hub_coverage
+from location.hub_area import (
+    HUB_VIEWBOX_CACHE_TIMEOUT,
+    get_hub_viewbox,
+    hub_viewbox_cache_key,
+    location_hub_coverage,
+)
 from location.models import Location
-from location.utility import get_location
+from location.utility import get_location, get_multipolygon_from_geojson
 from organization.models import Organization, Project, ProjectStatus
 from organization.utility.project import apply_hub_filter
 
@@ -89,6 +94,7 @@ def _fake_lookup(osm_id, osm_type):
 
 
 ERLANGEN = _square(10.95, 49.55, 11.06, 49.64)
+NUREMBERG = _square(11.00, 49.40, 11.20, 49.50)
 
 
 LOOKUP = patch(
@@ -156,6 +162,125 @@ class TestHubViewbox(HubAreaTestBase):
             name="Empty", url_slug="empty", hub_type=Hub.LOCATION_HUB_TYPE
         )
         self.assertEqual(get_hub_viewbox("empty"), "")
+
+
+@LOOKUP
+class TestHubViewboxCache(HubAreaTestBase):
+    """
+    The viewbox is cached per slug for an hour, and dropped as soon as the
+    hub's area may have changed.
+    """
+
+    def setUp(self):
+        super().setUp()
+        # The class-level LOOKUP patch only covers the test methods.
+        with patch(
+            "location.utility._fetch_geometry_from_provider", side_effect=_fake_lookup
+        ):
+            self.nuremberg = get_location(
+                _area(1002, "Nürnberg", NUREMBERG, 49.45, 11.08)
+            )
+
+    def _commit(self):
+        # Invalidation runs on commit; TestCase never commits, so run the
+        # callbacks of everything inside the block explicitly.
+        return self.captureOnCommitCallbacks(execute=True)
+
+    def test_second_call_hits_the_cache(self, _lookup):
+        get_hub_viewbox("erlangen")
+        with self.assertNumQueries(0):
+            self.assertEqual(
+                get_hub_viewbox("erlangen"), "10.9500,49.5500,11.0600,49.6400"
+            )
+
+    def test_entries_expire_after_an_hour(self, _lookup):
+        with patch("location.hub_area.cache.set") as cache_set:
+            get_hub_viewbox("erlangen")
+        cache_set.assert_called_once_with(
+            hub_viewbox_cache_key("erlangen"), "10.9500,49.5500,11.0600,49.6400", 3600
+        )
+        self.assertEqual(HUB_VIEWBOX_CACHE_TIMEOUT, 3600)
+
+    def test_unrestricted_answers_are_cached_too(self, _lookup):
+        Hub.objects.create(name="C", url_slug="custom", hub_type=Hub.CUSTOM_HUB_TYPE)
+        get_hub_viewbox("custom")
+        with self.assertNumQueries(0):
+            self.assertEqual(get_hub_viewbox("custom"), "")
+
+    def test_unknown_slugs_are_not_cached(self, _lookup):
+        get_hub_viewbox("does-not-exist")
+        self.assertIsNone(cache.get(hub_viewbox_cache_key("does-not-exist")))
+
+    def test_invalidated_when_a_location_is_added_or_removed(self, _lookup):
+        get_hub_viewbox("erlangen")
+        with self._commit():
+            self.hub.location.add(self.nuremberg)
+        self.assertEqual(get_hub_viewbox("erlangen"), "10.9500,49.4000,11.2000,49.6400")
+        with self._commit():
+            self.hub.location.remove(self.nuremberg)
+        self.assertEqual(get_hub_viewbox("erlangen"), "10.9500,49.5500,11.0600,49.6400")
+
+    def test_invalidated_when_changed_from_the_location_side(self, _lookup):
+        get_hub_viewbox("erlangen")
+        with self._commit():
+            self.nuremberg.hub_location.add(self.hub)
+        self.assertEqual(get_hub_viewbox("erlangen"), "10.9500,49.4000,11.2000,49.6400")
+        with self._commit():
+            self.erlangen.hub_location.clear()
+        self.assertEqual(get_hub_viewbox("erlangen"), "11.0000,49.4000,11.2000,49.5000")
+
+    def test_invalidated_when_hub_locations_are_cleared(self, _lookup):
+        get_hub_viewbox("erlangen")
+        with self._commit():
+            self.hub.location.clear()
+        self.assertEqual(get_hub_viewbox("erlangen"), "")
+
+    def test_subhub_invalidated_with_its_parent(self, _lookup):
+        Hub.objects.create(
+            name="Erlangen Energy",
+            url_slug="erlangen_energy",
+            hub_type=Hub.SECTOR_HUB_TYPE,
+            parent_hub=self.hub,
+        )
+        get_hub_viewbox("erlangen_energy")
+        with self._commit():
+            self.hub.location.add(self.nuremberg)
+        self.assertEqual(
+            get_hub_viewbox("erlangen_energy"), "10.9500,49.4000,11.2000,49.6400"
+        )
+
+    def test_invalidated_when_the_hub_changes(self, _lookup):
+        get_hub_viewbox("erlangen")
+        with self._commit():
+            self.hub.hub_type = Hub.CUSTOM_HUB_TYPE
+            self.hub.save()
+        self.assertEqual(get_hub_viewbox("erlangen"), "")
+
+    def test_rename_drops_the_entry_under_the_old_slug(self, _lookup):
+        get_hub_viewbox("erlangen")
+        with self._commit():
+            self.hub.url_slug = "erlangen_neu"
+            self.hub.save()
+        self.assertEqual(get_hub_viewbox("erlangen"), "")
+        self.assertEqual(
+            get_hub_viewbox("erlangen_neu"), "10.9500,49.5500,11.0600,49.6400"
+        )
+
+    def test_invalidated_when_a_hub_location_geometry_is_edited(self, _lookup):
+        get_hub_viewbox("erlangen")
+        with self._commit():
+            self.erlangen.multi_polygon = get_multipolygon_from_geojson(NUREMBERG)
+            self.erlangen.save()
+        self.assertEqual(get_hub_viewbox("erlangen"), "11.0000,49.4000,11.2000,49.5000")
+
+    def test_not_invalidated_before_commit(self, _lookup):
+        # Deleting before the commit would let a concurrent request re-cache
+        # the old area.
+        get_hub_viewbox("erlangen")
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            self.hub.location.add(self.nuremberg)
+            self.assertIsNotNone(cache.get(hub_viewbox_cache_key("erlangen")))
+        self.assertEqual(len(callbacks), 1)
 
 
 @LOOKUP
@@ -367,6 +492,29 @@ class TestLocationCoverageEndpoint(HubAreaTestBase):
     def test_missing_coordinates_is_400(self, _lookup):
         response = self.client.post(self.url, {"osm_id": 1}, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_geometry_that_cannot_be_built_is_400_not_500(self, _lookup):
+        # E.g. malformed geojson, or a GEOS/GDAL error: the info text is purely
+        # informational, so the frontend just shows nothing.
+        with patch(
+            "location.hub_area.build_location_geometry",
+            side_effect=Exception("GEOS error"),
+        ):
+            response = self.client.post(
+                self.url, _node(4007, "X", 49.6, 11.0), format="json"
+            )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_line_geometry_from_lookup_is_checked_by_its_centre(self, lookup):
+        # A street relation comes back from /lookup as MultiLineString; it used
+        # to raise "Unsupported location type" (500).
+        lookup.side_effect = lambda osm_id, osm_type: {
+            "type": "MultiLineString",
+            "coordinates": [[[11.0, 49.6], [11.01, 49.61]]],
+        }
+        inside = {**_area(4008, "Hauptstraße", ERLANGEN, 49.60, 11.00)}
+        response = self.client.post(self.url, inside, format="json")
+        self.assertEqual(response.data, {"applies": True, "covered": True})
 
     def test_global_is_accepted_without_coordinates(self, _lookup):
         response = self.client.post(

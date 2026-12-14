@@ -66,11 +66,16 @@ const OutsideHubInfo = styled(FormHelperText)(({ theme }) => ({
   marginRight: theme.spacing(1.75),
 }));
 
-const OutsideHubInfoIcon = styled(ErrorOutlineIcon)({
-  fontSize: "1.25em",
+// Centred on the first text line, also when the text wraps: the icon box is
+// exactly one line tall (the helper text's unitless line height, in em), and
+// the 1em-wide SVG glyph is centred vertically inside it.
+const OutsideHubInfoIcon = styled(ErrorOutlineIcon)(({ theme }) => ({
+  fontSize: "1em",
+  width: "1em",
+  height: `${Number(theme.typography.caption.lineHeight) || 1.66}em`,
   flexShrink: 0,
   color: "inherit",
-});
+}));
 
 /**
  * How a hub affects the location search (spec §3):
@@ -167,7 +172,17 @@ export default function LocationSearchBar({
   // See doc/spec/20261124_1205_issue_2245_locationiq_real_autocomplete.md.
   const useRealAutocomplete =
     useAutocompleteProxy && isEnabled("LOCATIONIQ_REAL_AUTOCOMPLETE", false);
-  const hubName = hubData?.name || hubUrl;
+  // A sub-hub inherits its parent's country restriction, e.g. perth_energy is
+  // restricted to the UK like perth (see countryRestriction below). Only read
+  // from hubData once it belongs to the current hub.
+  const parentHubSlug = hubData?.url_slug === hubUrl ? hubData?.parent_hub?.url_slug : undefined;
+  const inheritsParentCountryRestriction =
+    !HUB_COUNTRY_RESTRICTIONS[hubUrl] && !!HUB_COUNTRY_RESTRICTIONS[parentHubSlug];
+  // The hub named in the "outside the hub" info text. Normally the current
+  // (sub-)hub, but the Perth sub-hubs are named after the hub whose area they
+  // share: "Perth & Kinross", not "Energy".
+  const hubName =
+    (inheritsParentCountryRestriction ? hubData?.parent_hub?.name : hubData?.name) || hubUrl;
   const texts = getTexts({ page: "filter_and_search", locale: locale, hubName: hubName });
   // A location hub, or a sub-hub of one: its lists only show entities inside
   // the hub area (the backend decides the details).
@@ -227,11 +242,12 @@ export default function LocationSearchBar({
   // `hub`, so create/edit and personal forms are never limited to a hub area.
   const sendsHubParam = useRealAutocomplete && locationContext === "filter" && !!hubUrl;
   // Perth's UK restriction: filters and entity forms. On the legacy paths it
-  // applies everywhere, as it always did.
-  const countryRestriction =
-    useRealAutocomplete && locationContext === "personal"
-      ? undefined
-      : HUB_COUNTRY_RESTRICTIONS[hubUrl];
+  // applies everywhere, as it always did (and only for the exact slug).
+  const countryRestriction = !useRealAutocomplete
+    ? HUB_COUNTRY_RESTRICTIONS[hubUrl]
+    : locationContext === "personal"
+    ? undefined
+    : HUB_COUNTRY_RESTRICTIONS[hubUrl] ?? HUB_COUNTRY_RESTRICTIONS[parentHubSlug];
   // "Global" isn't offered while the search is restricted to an area.
   const isRestrictedSearch = (sendsHubParam && isInLocationHub) || !!countryRestriction;
 

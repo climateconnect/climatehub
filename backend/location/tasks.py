@@ -14,7 +14,7 @@ from climateconnect_api.models.language import Language
 from location.cache import store_result
 from location.providers import MODE_SEARCH, fetch_results
 from location.queue import LOCATIONIQ_PENDING_JOBS_KEY, get_redis_conn
-from location.utility import format_location_name
+from location.utility import translation_fields_from_nominatim
 
 logger = logging.getLogger(__name__)
 
@@ -134,12 +134,7 @@ def fetch_and_create_location_translations(self, loc_id):
                 continue
 
             nominatim_result = data[0]
-            address = nominatim_result.get("address", {})
-            translation_data["city_translation"] = (
-                address.get("city") or address.get("town") or address.get("village")
-            )
-            translation_data["state_translation"] = address.get("state")
-            translation_data["country_translation"] = address.get("country")
+            translation_data = translation_fields_from_nominatim(nominatim_result)
 
         except requests.exceptions.RequestException as e:
             logger.error(
@@ -147,8 +142,9 @@ def fetch_and_create_location_translations(self, loc_id):
             )
             raise self.retry(exc=e, countdown=60 * (self.request.retries + 1))
 
-        formatted_name = format_location_name(nominatim_result).get("name")
-        translation_data["name_translation"] = formatted_name or instance.name
+        translation_data["name_translation"] = (
+            translation_data["name_translation"] or instance.name
+        )
 
         try:
             with transaction.atomic():

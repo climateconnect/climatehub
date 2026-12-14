@@ -1,11 +1,13 @@
 from unittest.mock import MagicMock, patch
 
 import requests
+from django.core.cache import cache
 from django.contrib.gis.geos import GEOSGeometry, MultiPolygon, Point, Polygon
 from django.db.models.signals import post_save
 from django.test import TestCase, override_settings
 
 from climateconnect_api.models.language import Language
+from feature_toggles.models import FeatureToggle
 from location.models import Location, LocationTranslation
 from location.signals import find_location_translations
 from location.utility import (
@@ -23,6 +25,14 @@ from location.utility import (
 
 
 class TestFormatLocationName(TestCase):
+    """The legacy naming rules (LOCATIONIQ_REAL_AUTOCOMPLETE off)."""
+
+    def setUp(self):
+        # Explicit: the toggle is read through the cache, which (unlike the
+        # DB) isn't rolled back between tests.
+        _set_real_autocomplete_toggle(False)
+        self.addCleanup(cache.clear)
+
     def test_country_location(self):
         """
         Test formatting when the location is a country.
@@ -139,6 +149,242 @@ class TestFormatLocationName(TestCase):
         }
         result = format_location_name(location)
         self.assertEqual(expected_result, result)
+
+
+def _set_real_autocomplete_toggle(active):
+    FeatureToggle.objects.update_or_create(
+        name="LOCATIONIQ_REAL_AUTOCOMPLETE",
+        defaults={
+            "development_is_active": active,
+            "staging_is_active": active,
+            "production_is_active": active,
+        },
+    )
+    cache.clear()
+
+
+def _nominatim(address, osm_type="boundary", addresstype="town"):
+    """A Nominatim /lookup result, as the translation task gets it."""
+    return {
+        "class": "boundary",
+        "type": osm_type,
+        "addresstype": addresstype,
+        "display_name": ", ".join(address.values()),
+        "address": address,
+    }
+
+
+# Nominatim /lookup addresses (accept-language=de), recorded 2026-12-14.
+GERMERSHEIM_TOWN = _nominatim(
+    {
+        "town": "Germersheim",
+        "county": "Landkreis Germersheim",
+        "state": "Rheinland-Pfalz",
+        "postcode": "76726",
+        "country": "Deutschland",
+        "country_code": "de",
+    },
+    "administrative",
+)
+GERMERSHEIM_POSTCODE = _nominatim(
+    {
+        "postcode": "76726",
+        "town": "Germersheim",
+        "county": "Landkreis Germersheim",
+        "state": "Rheinland-Pfalz",
+        "country": "Deutschland",
+        "country_code": "de",
+    },
+    "postal_code",
+    "postcode",
+)
+HERBOLZHEIM_EMMENDINGEN = _nominatim(
+    {
+        "city": "Herbolzheim",
+        "municipality": "GVV Kenzingen-Herbolzheim",
+        "county": "Landkreis Emmendingen",
+        "state": "Baden-Württemberg",
+        "postcode": "79336",
+        "country": "Deutschland",
+        "country_code": "de",
+    },
+    "administrative",
+)
+HERBOLZHEIM_NEUDENAU = _nominatim(
+    {
+        "village": "Herbolzheim",
+        "town": "Neudenau",
+        "county": "Landkreis Heilbronn",
+        "state": "Baden-Württemberg",
+        "country": "Deutschland",
+        "country_code": "de",
+    },
+    "administrative",
+    "village",
+)
+PERTH = _nominatim(
+    {
+        "city": "Perth",
+        "county": "Perth and Kinross",
+        "state": "Scotland",
+        "country": "United Kingdom",
+        "country_code": "gb",
+    },
+    "administrative",
+    "city",
+)
+# Köln: postcode areas and districts (Stadtteile) inside boroughs (Stadtbezirke).
+KOELN_50858 = _nominatim(
+    {
+        "postcode": "50858",
+        "suburb": "Junkersdorf",
+        "city_district": "Lindenthal",
+        "city": "Köln",
+        "state": "Nordrhein-Westfalen",
+        "country": "Deutschland",
+        "country_code": "de",
+    },
+    "postal_code",
+    "postcode",
+)
+KOELN_JUNKERSDORF = _nominatim(
+    {
+        "suburb": "Junkersdorf",
+        "city_district": "Lindenthal",
+        "city": "Köln",
+        "state": "Nordrhein-Westfalen",
+        "postcode": "50858",
+        "country": "Deutschland",
+        "country_code": "de",
+    },
+    "administrative",
+    "suburb",
+)
+KOELN_RATH_HEUMAR = _nominatim(
+    {
+        "suburb": "Rath/Heumar",
+        "city_district": "Kalk",
+        "city": "Köln",
+        "state": "Nordrhein-Westfalen",
+        "postcode": "51107",
+        "country": "Deutschland",
+        "country_code": "de",
+    },
+    "administrative",
+    "suburb",
+)
+# Berlin's state is "Berlin": not repeated. (No `state` key, as Nominatim sends it.)
+BERLIN_KREUZBERG = _nominatim(
+    {
+        "suburb": "Kreuzberg",
+        "borough": "Friedrichshain-Kreuzberg",
+        "city": "Berlin",
+        "country": "Deutschland",
+        "country_code": "de",
+    },
+    "administrative",
+    "suburb",
+)
+# An independent city (kreisfreie Stadt): no district or county key at all.
+WIESBADEN = _nominatim(
+    {
+        "city": "Wiesbaden",
+        "state": "Hessen",
+        "postcode": "65183",
+        "country": "Deutschland",
+        "country_code": "de",
+    },
+    "administrative",
+    "city",
+)
+BAYERN = _nominatim(
+    {"state": "Bayern", "country": "Deutschland", "country_code": "de"},
+    "administrative",
+    "state",
+)
+
+
+class TestFormatLocationNameMiddlePart(TestCase):
+    """
+    The translated names (LocationTranslation, built by format_location_name in
+    the translation task) follow the real autocomplete's naming rule while
+    LOCATIONIQ_REAL_AUTOCOMPLETE is on: a middle part that repeats the place is
+    skipped for the next larger unit. Toggle off: exactly as before.
+    """
+
+    def setUp(self):
+        self.addCleanup(cache.clear)
+
+    def test_toggle_on_skips_a_repeated_middle_part(self):
+        _set_real_autocomplete_toggle(True)
+        for location, expected in [
+            (GERMERSHEIM_TOWN, "Germersheim, Landkreis Germersheim, Deutschland"),
+            # Same name whether the town or its postcode area was chosen.
+            (GERMERSHEIM_POSTCODE, "Germersheim, Landkreis Germersheim, Deutschland"),
+            (
+                HERBOLZHEIM_EMMENDINGEN,
+                "Herbolzheim, Landkreis Emmendingen, Deutschland",
+            ),
+            # A village that belongs to a town is a district: with the state.
+            (
+                HERBOLZHEIM_NEUDENAU,
+                "Herbolzheim, Neudenau, Baden-Württemberg, Deutschland",
+            ),
+            # Districts: the neighbourhood (not the borough), city, state.
+            (KOELN_50858, "Junkersdorf, Köln, Nordrhein-Westfalen, Deutschland"),
+            (KOELN_JUNKERSDORF, "Junkersdorf, Köln, Nordrhein-Westfalen, Deutschland"),
+            (KOELN_RATH_HEUMAR, "Rath/Heumar, Köln, Nordrhein-Westfalen, Deutschland"),
+            (BERLIN_KREUZBERG, "Kreuzberg, Berlin, Deutschland"),
+            # An independent city keeps its state (like the frontend builder).
+            (WIESBADEN, "Wiesbaden, Hessen, Deutschland"),
+            # UK: the state is the last part, so the county is the middle part.
+            (PERTH, "Perth, Perth and Kinross, Scotland"),
+            # A state has no middle part at all: unchanged.
+            (BAYERN, "Bayern (state), Deutschland"),
+        ]:
+            with self.subTest(expected):
+                self.assertEqual(format_location_name(location)["name"], expected)
+
+    def test_toggle_on_district_keeps_the_district_as_city(self):
+        _set_real_autocomplete_toggle(True)
+        self.assertEqual(
+            format_location_name(KOELN_50858),
+            {
+                "city": "Junkersdorf",
+                "state": "Nordrhein-Westfalen",
+                "country": "Deutschland",
+                "name": "Junkersdorf, Köln, Nordrhein-Westfalen, Deutschland",
+            },
+        )
+
+    def test_toggle_on_keeps_city_state_and_country(self):
+        _set_real_autocomplete_toggle(True)
+        self.assertEqual(
+            format_location_name(GERMERSHEIM_TOWN),
+            {
+                "city": "Germersheim",
+                "state": "Rheinland-Pfalz",
+                "country": "Deutschland",
+                "name": "Germersheim, Landkreis Germersheim, Deutschland",
+            },
+        )
+
+    def test_toggle_off_is_unchanged(self):
+        _set_real_autocomplete_toggle(False)
+        for location, expected in [
+            (GERMERSHEIM_TOWN, "Germersheim, Deutschland"),
+            (GERMERSHEIM_POSTCODE, "Germersheim, Deutschland"),
+            (HERBOLZHEIM_EMMENDINGEN, "Herbolzheim, Deutschland"),
+            (HERBOLZHEIM_NEUDENAU, "Herbolzheim, Neudenau, Deutschland"),
+            (KOELN_50858, "Lindenthal, Köln, Deutschland"),
+            (KOELN_JUNKERSDORF, "Lindenthal, Köln, Deutschland"),
+            (BERLIN_KREUZBERG, "Kreuzberg, Berlin, Deutschland"),
+            (WIESBADEN, "Wiesbaden, Deutschland"),
+            (PERTH, "Perth, Scotland"),
+            (BAYERN, "Bayern (state), Deutschland"),
+        ]:
+            with self.subTest(expected):
+                self.assertEqual(format_location_name(location)["name"], expected)
 
 
 class TestOsmTypeChar(TestCase):
@@ -415,6 +661,45 @@ class TestGetLocationWithStrippedGeometry(TestCase):
         # lookup only ever costs us on first creation.
         self.assertEqual(again.id, existing.id)
         mock_get.assert_not_called()
+
+    @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
+    @patch("location.utility.requests.get")
+    def test_lookup_geometries_without_area_are_saved_as_points(self, mock_get):
+        # Since the real autocomplete, streets (incl. street relations, which
+        # /lookup returns as MultiLineString) can be picked in every form. No
+        # geometry type may fail the user's save.
+        for index, geojson in enumerate(
+            [
+                {"type": "LineString", "coordinates": [[13.0, 52.0], [13.1, 52.1]]},
+                {
+                    "type": "MultiLineString",
+                    "coordinates": [[[13.0, 52.0], [13.1, 52.1]]],
+                },
+                {
+                    "type": "GeometryCollection",
+                    "geometries": [{"type": "Point", "coordinates": [13.0, 52.0]}],
+                    # what _fetch_geometry_from_provider requires to accept it
+                    "coordinates": [],
+                },
+            ]
+        ):
+            with self.subTest(geojson["type"]):
+                mock_get.return_value = MagicMock(
+                    status_code=200, json=lambda geojson=geojson: [{"geojson": geojson}]
+                )
+                location = get_location(
+                    {
+                        **self.stripped_location_object,
+                        "osm_id": 70000 + index,
+                        "type": None,
+                        "geojson": {"type": None, "coordinates": None},
+                    }
+                )
+                self.assertIsNone(location.multi_polygon)
+                # Stored axis order (lat, lon), like every other point.
+                self.assertEqual(
+                    (location.centre_point.x, location.centre_point.y), (52.5, 13.5)
+                )
 
 
 class TestGetLocationWithRange(TestCase):

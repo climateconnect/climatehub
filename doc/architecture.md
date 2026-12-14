@@ -1214,7 +1214,11 @@ def send_notification_email(user_id, notification_id):
   frontend shows them unfiltered as two-line options.
 - **Hubs**: `LocationSearchBar`'s `locationContext` decides how a hub affects the search. Hub
   *filters* send `hub`, and the proxy restricts results to the location hub's bounding box
-  (`location/hub_area.py::get_hub_viewbox`). Create/edit forms are never restricted. Instead they ask
+  (`location/hub_area.py::get_hub_viewbox`). The box is cached per hub slug in the Django cache
+  (`location:hub_viewbox:<slug>`, 1 h TTL as a safety net). Signal handlers in `location/signals.py`
+  drop it on commit when the hub's locations change (from either side of the M2M), when the hub
+  itself is saved or deleted (type, parent, slug rename), or when one of its `Location`s is edited.
+  Sub-hubs are dropped together with their parent. Unknown slugs aren't cached. Create/edit forms are never restricted. Instead they ask
   `POST /api/hubs/{slug}/location_coverage/` whether the hub's lists would show the entity
   (`location/hub_area.py::location_hub_coverage`, mirroring `apply_hub_filter`), and show an info text
   if not. The Perth hub keeps a frontend `countrycodes=gb` restriction.

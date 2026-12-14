@@ -393,6 +393,171 @@ describe("real autocomplete results", () => {
     expect(parseLocation(germany).city).toBe("");
   });
 
+  describe("postcode areas", () => {
+    // LocationIQ /autocomplete answers for "76726" and "Germersheim" (recorded
+    // 2026-12-14, accept-language=de): two different OSM relations for the
+    // same area. The postcode one has the number as display_place / name.
+    const germersheimPostcode = {
+      source: "autocomplete",
+      osm_id: "907189",
+      osm_type: "relation",
+      class: "place",
+      type: "postcode",
+      lat: "49.21373116",
+      lon: "8.37169507",
+      display_name:
+        "76726, Germersheim, Landkreis Germersheim, Rheinland-Pfalz, 76726, Deutschland",
+      display_place: "76726",
+      display_address: "Germersheim, Landkreis Germersheim, Rheinland-Pfalz, Deutschland",
+      geojson: { type: null, coordinates: null },
+      address: {
+        name: "76726",
+        city: "Germersheim",
+        county: "Landkreis Germersheim",
+        state: "Rheinland-Pfalz",
+        postcode: "76726",
+        country: "Deutschland",
+        country_code: "de",
+      },
+    };
+    const germersheimTown = {
+      source: "autocomplete",
+      osm_id: "904763",
+      osm_type: "relation",
+      class: "place",
+      type: "town",
+      lat: "49.2222749",
+      lon: "8.36659",
+      display_name: "Germersheim, Landkreis Germersheim, Rheinland-Pfalz, Deutschland",
+      display_place: "Germersheim",
+      display_address: "Landkreis Germersheim, Rheinland-Pfalz, Deutschland",
+      geojson: { type: null, coordinates: null },
+      address: {
+        name: "Germersheim",
+        county: "Landkreis Germersheim",
+        state: "Rheinland-Pfalz",
+        country: "Deutschland",
+        country_code: "de",
+        city: "Germersheim",
+      },
+    };
+
+    it("names a postcode after its town, exactly like the town itself", () => {
+      const expected = "Germersheim, Landkreis Germersheim, Deutschland";
+      expect(getAutocompleteSimpleName(germersheimPostcode)).toBe(expected);
+      expect(getAutocompleteSimpleName(germersheimTown)).toBe(expected);
+
+      const fromPostcode = parseLocation(germersheimPostcode);
+      const fromTown = parseLocation(germersheimTown);
+      for (const field of ["name", "city", "state", "country"]) {
+        expect(fromPostcode[field]).toBe(fromTown[field]);
+      }
+      expect(fromPostcode.city).toBe("Germersheim");
+      // It's still the postcode area that is saved (its own OSM object).
+      expect(fromPostcode.osm_id).toBe("907189");
+      expect(fromPostcode.osm_class_type).toBe("postcode");
+    });
+
+    it("also works after the option was prepared for the dropdown (osm_class_type)", () => {
+      const option = { ...germersheimPostcode, type: undefined, osm_class_type: "postcode" };
+      expect(getAutocompleteSimpleName(option)).toBe(
+        "Germersheim, Landkreis Germersheim, Deutschland"
+      );
+    });
+
+    it("falls back to the next larger unit when a postcode has no town", () => {
+      // "76726" in Mexico: no city, only the municipality as county.
+      const mexico = area("postcode", {
+        name: "76726",
+        county: "Pedro Escobedo",
+        state: "Querétaro",
+        postcode: "76726",
+        country: "Mexiko",
+        country_code: "mx",
+      });
+      expect(getAutocompleteSimpleName(mexico)).toBe("Pedro Escobedo, Querétaro, Mexiko");
+      expect(parseLocation(mexico).city).toBe("Pedro Escobedo");
+    });
+
+    it("keeps the postcode only if the result has no place at all", () => {
+      const bare = area("postcode", { name: "12345", postcode: "12345", country: "Deutschland" });
+      expect(getAutocompleteSimpleName(bare)).toBe("12345, Deutschland");
+    });
+  });
+
+  describe("districts", () => {
+    // LocationIQ /autocomplete answers (recorded 2026-12-14, accept-language=de).
+    const koeln = { city: "Köln", state: "Nordrhein-Westfalen", country: "Deutschland" };
+    const postcode50858 = area("postcode", {
+      name: "50858",
+      suburb: "Junkersdorf",
+      ...koeln,
+      postcode: "50858",
+      country_code: "de",
+    });
+    const postcode51107 = area("postcode", {
+      name: "51107",
+      suburb: "Rath/Heumar",
+      ...koeln,
+      postcode: "51107",
+      country_code: "de",
+    });
+    const junkersdorf = area("suburb", { name: "Junkersdorf", ...koeln, country_code: "de" });
+    const rathHeumar = {
+      ...area("administrative", { name: "Rath/Heumar", ...koeln, country_code: "de" }),
+      class: "boundary",
+    };
+
+    it.each([
+      ["the postcode 50858", postcode50858, "Junkersdorf"],
+      ["the district Junkersdorf", junkersdorf, "Junkersdorf"],
+      ["the postcode 51107", postcode51107, "Rath/Heumar"],
+      ["the district Rath/Heumar", rathHeumar, "Rath/Heumar"],
+    ])("names %s 'district, city, state, country'", (_label, location, district) => {
+      const expected = `${district}, Köln, Nordrhein-Westfalen, Deutschland`;
+      expect(getAutocompleteSimpleName(location)).toBe(expected);
+      const parsed = parseLocation(location);
+      expect(parsed.name).toBe(expected);
+      expect(parsed.city).toBe(district);
+      expect(parsed.state).toBe("Nordrhein-Westfalen");
+    });
+
+    it("doesn't repeat a state that is the city itself (Berlin)", () => {
+      const kreuzberg = area("suburb", {
+        name: "Kreuzberg",
+        city: "Berlin",
+        state: "Berlin",
+        country: "Deutschland",
+      });
+      expect(getAutocompleteSimpleName(kreuzberg)).toBe("Kreuzberg, Berlin, Deutschland");
+    });
+
+    it("doesn't repeat a state that is already the last part (UK)", () => {
+      const leith = area("suburb", {
+        name: "Leith",
+        city: "Edinburgh",
+        state: "Scotland",
+        country: "United Kingdom",
+        country_code: "gb",
+      });
+      expect(getAutocompleteSimpleName(leith)).toBe("Leith, Edinburgh, Scotland");
+    });
+
+    it("keeps three parts for a place that isn't inside another city or town", () => {
+      // Germersheim's postcode has no district: named after the town itself.
+      const germersheim = area("postcode", {
+        name: "76726",
+        city: "Germersheim",
+        county: "Landkreis Germersheim",
+        state: "Rheinland-Pfalz",
+        country: "Deutschland",
+      });
+      expect(getAutocompleteSimpleName(germersheim)).toBe(
+        "Germersheim, Landkreis Germersheim, Deutschland"
+      );
+    });
+  });
+
   it("parses a concrete place with place_name and exact_address, whatever the caller says", () => {
     const parsed = parseLocation(station, false);
     expect(parsed.place_name).toBe("Kassel Hauptbahnhof");

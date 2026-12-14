@@ -27,6 +27,7 @@ import copy
 import logging
 
 from django.contrib.gis.db.models import GeometryField
+from django.core.cache import cache
 from django.contrib.gis.db.models import Union as GISUnion
 from django.db import connection
 from django.db.models import Q
@@ -71,6 +72,38 @@ def _hub_area_union(hub):
     ).aggregate(combined=GISUnion("geom_as_geometry"))["combined"]
 
 
+# The viewbox is resolved on every autocomplete request of a hub filter (each
+# keystroke and each 202 poll, cache hits included), but hub areas almost never
+# change. So it's cached per slug: invalidated when a hub's locations, the hub
+# itself or one of its locations change (location.signals), and expired after
+# an hour as a safety net for any change that bypasses those signals.
+HUB_VIEWBOX_CACHE_TIMEOUT = 3600  # seconds
+HUB_VIEWBOX_CACHE_KEY_PREFIX = "location:hub_viewbox:"
+
+
+def hub_viewbox_cache_key(url_slug):
+    return f"{HUB_VIEWBOX_CACHE_KEY_PREFIX}{url_slug}"
+
+
+def invalidate_hub_viewbox(hubs):
+    """
+    Drop the cached viewbox of each hub in `hubs` and of their sub-hubs, which
+    fall back to their parent's area.
+    """
+    from hubs.models.hub import Hub
+
+    hub_ids = {hub.pk for hub in hubs if hub.pk is not None}
+    slugs = {hub.url_slug for hub in hubs if hub.url_slug}
+    if hub_ids:
+        slugs.update(
+            Hub.objects.filter(parent_hub_id__in=hub_ids).values_list(
+                "url_slug", flat=True
+            )
+        )
+    if slugs:
+        cache.delete_many([hub_viewbox_cache_key(slug) for slug in slugs])
+
+
 def get_hub_viewbox(url_slug):
     """
     LocationIQ/Nominatim `viewbox` ("min_lon,min_lat,max_lon,max_lat") for a
@@ -79,17 +112,34 @@ def get_hub_viewbox(url_slug):
 
     A sub-hub without polygons of its own uses its parent's area.
 
-    Stored polygons have their axes swapped to (lat, lon) — see
-    location.utility.get_multipolygon_from_geojson — so the extent comes back
-    as (min_lat, min_lon, max_lat, max_lon) and is swapped back here.
+    Cached per slug, see HUB_VIEWBOX_CACHE_TIMEOUT. Unknown slugs aren't
+    cached: the `hub` param comes from an AllowAny endpoint, and caching
+    arbitrary values would let anyone fill the cache.
     """
     from hubs.models.hub import Hub
 
     if not url_slug:
         return ""
+    key = hub_viewbox_cache_key(url_slug)
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
     hub = Hub.objects.select_related("parent_hub").filter(url_slug=url_slug).first()
     if not hub:
         return ""
+    viewbox = _compute_hub_viewbox(hub)
+    cache.set(key, viewbox, HUB_VIEWBOX_CACHE_TIMEOUT)
+    return viewbox
+
+
+def _compute_hub_viewbox(hub):
+    """
+    The uncached get_hub_viewbox for a resolved hub.
+
+    Stored polygons have their axes swapped to (lat, lon) — see
+    location.utility.get_multipolygon_from_geojson — so the extent comes back
+    as (min_lat, min_lon, max_lat, max_lon) and is swapped back here.
+    """
     for current_hub in _location_hub_chain(hub):
         area = _hub_area_union(current_hub)
         if area is None or area.empty:
@@ -103,7 +153,7 @@ def get_hub_viewbox(url_slug):
         logger.warning(
             "Location hub %r has no polygon geometry; location search is not "
             "restricted to it",
-            url_slug,
+            hub.url_slug,
         )
     return ""
 

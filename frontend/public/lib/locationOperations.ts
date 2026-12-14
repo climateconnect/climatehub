@@ -9,6 +9,21 @@ const CUSTOM_NAME_MAPPINGS = {
 //These countries are wrongly categorized as states in Nominatim. We want to show them as countries as this is more clear
 const MAP_STATE_AS_COUNTRY_CODES = new Set(["gb"]);
 
+/**
+ * "district, city, state, country". The state is left out when it repeats the
+ * city (Berlin, Hamburg) or is already the last part (UK: Scotland, England).
+ * Mirrored in backend/location/utility.py -> build_district_location_name.
+ */
+const buildDistrictLocationName = (
+  district: string,
+  city: string,
+  state: string | undefined,
+  lastPart: string
+): string =>
+  [district, city, state && state !== city && state !== lastPart ? state : "", lastPart]
+    .filter(Boolean)
+    .join(", ");
+
 const buildLocationName = (firstPart: string, middlePart: string, lastPart: string): string => {
   const parts: string[] = [];
 
@@ -43,6 +58,31 @@ const DEFAULT_DISPLAY_LOCATION: DisplayLocation = {
   country: "",
 };
 
+const isPostcodeResult = (location): boolean =>
+  (location.osm_class_type ?? location.type) === "postcode";
+
+/**
+ * The place a postcode area is named after: the town it belongs to, so that
+ * searching "76726" shows and stores the same name as searching "Germersheim"
+ * ("Germersheim, Landkreis Germersheim, Deutschland"), never the number.
+ * LocationIQ puts the postcode itself into display_place / address.name and the
+ * town into address.city (normalizecity=1). Falls back to the next larger unit,
+ * and to the postcode only if the result has no place at all.
+ */
+const getPostcodePlace = (location): string => {
+  const address = location.address ?? {};
+  // The district first: in a city, a postcode belongs to one district
+  // (50858 → Junkersdorf, 51107 → Rath/Heumar), and the city is named after it.
+  return (
+    ["suburb", "city", "town", "county", "state"]
+      .map((key) => address[key])
+      .find((value) => value && value !== address.country) ||
+    location.display_place ||
+    address.name ||
+    ""
+  );
+};
+
 //This function has an equivalent in backend/location/utility.py -> format_location_name
 //We should consider using the same codebase for these
 /**
@@ -61,7 +101,9 @@ const DEFAULT_DISPLAY_LOCATION: DisplayLocation = {
  */
 function getDisplayLocationFromAutocompleteArea(location): DisplayLocation {
   const address = location.address ?? {};
-  const place = location.display_place || address.name || "";
+  const place = isPostcodeResult(location)
+    ? getPostcodePlace(location)
+    : location.display_place || address.name || "";
   const lastPart =
     MAP_STATE_AS_COUNTRY_CODES.has(address.country_code?.toLowerCase()) && address.state
       ? address.state
@@ -71,7 +113,14 @@ function getDisplayLocationFromAutocompleteArea(location): DisplayLocation {
     ["town", "city", "county", "state"]
       .map((key) => address[key])
       .find((value) => value && value !== place && value !== lastPart) ?? "";
-  let name = buildLocationName(place, middlePart, lastPart);
+  // A district (a place inside a city or town of another name) also names
+  // the state: "Junkersdorf, Köln, Nordrhein-Westfalen, Deutschland".
+  // Everything else keeps three parts.
+  const settlement = address.city || address.town || "";
+  const isDistrict = !!place && !!settlement && settlement !== place && settlement !== lastPart;
+  let name = isDistrict
+    ? buildDistrictLocationName(place, settlement, address.state, lastPart)
+    : buildLocationName(place, middlePart, lastPart);
   if (Object.keys(CUSTOM_NAME_MAPPINGS).includes(name)) {
     name = CUSTOM_NAME_MAPPINGS[name];
   }

@@ -120,6 +120,12 @@ For a café in a village, `normalizecity=1` likewise gives `city` = the village,
 
 ~~**Finding from implementation (input for Open Question 5):**~~ with `normalizecity=1` the *area* name loses its middle part. `getDisplayLocationFromLocation` picks the middle part from `town`/`city`/`county`/`state` in that order, and once the village sits in `city` that is the village itself, which is dropped as a duplicate. So "Fuldabrück" is stored as "Fuldabrück, Germany" rather than "Fuldabrück, Landkreis Kassel, Germany", and two Herbolzheims would both be stored as "Herbolzheim, Germany". Selection is still unambiguous (two-line options, object-keyed), but the stored and displayed name of the entity is less specific. To be decided with the name-quality check.
 
+**Districts (decided 2026-12-14).** A place inside a city or town of another name (`address.city`/`town` differs from the place) is named "district, city, state, country", e.g. "Junkersdorf, Köln, Nordrhein-Westfalen, Deutschland". The state is left out when it equals the city (Berlin) or is already the last part (UK). Everything else keeps three parts. `Location.city` stays the district.
+
+**Translated names follow the same rule (decided 2026-12-14).** What users see on detail pages, cards and lists is `LocationTranslation.name_translation`, built after saving by the backend builder `format_location_name` (translation task, from Nominatim `/lookup`), not the frontend name. While `LOCATIONIQ_REAL_AUTOCOMPLETE` is on, its middle part also skips a value that repeats the place and takes the next larger unit, so a town is shown as "Germersheim, Landkreis Germersheim, Deutschland" there too (before: "Germersheim, Deutschland"). It also uses the district format above, and picks the neighbourhood (`suburb`) before the borough (`city_district`) and the town: "Junkersdorf, Köln, Nordrhein-Westfalen, Deutschland" (before: "Lindenthal, Köln, Deutschland"). Where LocationIQ and Nominatim disagree about the town a village belongs to, the two names can still differ (e.g. Junkersdorf near Königsberg in Bayern: Nominatim has no town for it). Toggle off: unchanged (AC-25). Existing locations are brought in line once with `manage.py rebuild_location_names` (see below).
+
+**Existing locations: `manage.py rebuild_location_names` (run once, right after switching the toggle on in an environment).** Rebuilds every location's `LocationTranslation` rows (name, city, state, country per language, created if missing) from a fresh Nominatim `/lookup`, exactly like the translation task does for a new location, and rebuilds `Location.name` **in the language it already has**. `Location.name` is in the creator's language on purpose: it is what the edit pages show, and what everyone sees until the Celery translation task has run. The language is detected per row from the old name's last part, i.e. the country ("…, Deutschland" → de, "…, Germany" → en) or for the UK the state ("…, Scotland"). If no language matches, or several match with different rebuilt names, `Location.name` is kept and reported. `--name-language <code>` forces one language for all rows instead (default `auto`). Concrete places (`place_name`/`exact_address` set) keep their venue name. `Location.city/state/country`, geometry, the Global row and rows without an OSM key are not touched; rows Nominatim no longer knows are reported and left as they are. Dry run by default (`--report <csv>` lists every old → new value); `--apply` writes. Refuses while the toggle is off (`--ignore-toggle` overrides). Cost: about ceil(locations / 50) × languages Nominatim requests, 1 per second.
+
 **Decision:** always send `normalizecity=1`. It keeps `Location.city`/`name` consistent with existing rows. Our name builders already put the village first, so it doesn't change what "city" means in our data. Checking the resulting name quality against existing rows is tracked separately (Open Questions §5, tested later).
 
 Side effect to accept: `normalizecity` can also fold `city_district`/`quarter`/`neighbourhood` into `city` for results inside unincorporated areas. The builders already prefer `city_district`/`suburb` when present, so this only affects results that have neither.
@@ -165,7 +171,7 @@ tag=!natural:peak,!natural:volcano,!natural:hill,!natural:ridge,!natural:saddle,
 
 The old code banned them because `/search` returned them as noise for unrelated queries. With prefix-matching autocomplete they only show up when someone types their name.
 
-**Postcodes are not excluded** (a change from today, where `bannedTypes` always drops `type === "postcode"`). Typing `79336` suggests the postcode area, and selecting it stores it like any other area. The geometry comes from `/lookup` on save (§5). In the browse and event filters it works with the radius like a city does.
+**Postcodes are not excluded** (a change from today, where `bannedTypes` always drops `type === "postcode"`). Typing `79336` suggests the postcode area, and selecting it stores it like any other area. **Naming (decided 2026-12-14):** a postcode area is named after the district it belongs to (`address.suburb`), else its town (`address.city`, falling back to town/county/state), never the number. In a city it gets the district name format (§1.1), e.g. `50858` → "Junkersdorf, Köln, Nordrhein-Westfalen, Deutschland", `51107` → "Rath/Heumar, Köln, Nordrhein-Westfalen, Deutschland". So searching `76726` shows and stores "Germersheim, Landkreis Germersheim, Deutschland", exactly like searching `Germersheim`, with `city` = "Germersheim". The dropdown still shows LocationIQ's two lines (`76726` / `Germersheim, Landkreis Germersheim, …`). The saved row is still the postcode area's own OSM object (relation 907189, `osm_class_type` `postcode`), not the town's (904763). The geometry comes from `/lookup` on save (§5). In the browse and event filters it works with the radius like a city does.
 
 > **Verify during implementation:** run each excluded type against staging with a handful of real queries ("Rhein", "Zugspitze", "Bodensee", "Wannsee" (the beach must appear), "Kassel Hbf", "Flughafen Frankfurt", "Fernsehturm", "79336") to confirm the class:type names LocationIQ returns. Check especially whether stations come back as `railway:station` or `public_transport:station`, and whether `/lookup` returns a polygon for postcode areas. If it doesn't, they are saved as points. Also confirm that `!` exclusions on a class wildcard and on specific class:types can be combined in one `tag` value. The list lives in settings (`LOCATIONIQ_AUTOCOMPLETE_EXCLUDED_TAGS`) so it can be tuned without touching the code.
 
@@ -173,10 +179,10 @@ The old code banned them because `/search` returned them as noise for unrelated 
 
 Where `LocationSearchBar` is used decides how a hub affects it. A new prop, **`locationContext`**, says which kind of usage it is:
 
-| `locationContext` | Used in | Location hub (incl. sub-hubs of one) | Perth hub |
+| `locationContext` | Used in | Location hub (incl. sub-hubs of one) | Perth hub (incl. its `perth_*` sub-hubs) |
 |---|---|---|---|
-| `"filter"` | browse filters (`Filters.tsx`), event calendar filter (where shown) | search **restricted** to the hub area (bbox, §3.1) | search restricted to the UK (`countrycodes=gb`, §3.2) |
-| `"entity"` | create/edit **project, event, idea** (`ProjectLocationSearchBar`), create/edit **organization** (`EditAccountPage` via `EnterDetailledOrganizationInfo` / `EditOrganizationRoot`) | search **not** restricted. **Info text** when the chosen location is outside the hub (§3.3) | search restricted to the UK (§3.2). No info text |
+| `"filter"` | browse filters (`Filters.tsx`), event calendar filter (where shown) | search **restricted** to the hub area (bbox, §3.1) | search restricted to the UK (`countrycodes=gb`, §3.2). **Currently also** to the Perth & Kinross bbox (§3.1), see §3.2 |
+| `"entity"` | create/edit **project, event, idea** (`ProjectLocationSearchBar`), create/edit **organization** (`EditAccountPage` via `EnterDetailledOrganizationInfo` / `EditOrganizationRoot`) | search **not** restricted. **Info text** when the chosen location is outside the hub (§3.3) | search restricted to the UK (§3.2). **Info text** when outside Perth & Kinross (§3.3) |
 | `"personal"` (default) | signup (`SignupPersonalInfoStep`), edit profile (`EditProfileRoot` via `EditAccountPage`) | not restricted, no info text | not restricted |
 
 Default `"personal"` is the safe choice: an unknown or new usage gets no restriction. `EditAccountPage` is shared by profile and organization pages, so it forwards a `locationContext` prop from its callers instead of hard-coding one.
@@ -196,12 +202,14 @@ The frontend sends `hub=<hubUrl>` to the proxy. The backend does the rest:
 
 The box is a rectangle, so places just outside the hub border but inside the box can appear. This is acceptable (see [Decisions §3](#decisions)).
 
-#### 3.2 Perth: UK-wide restriction (`HUB_COUNTRY_RESTRICTIONS = { perth: "gb" }`, kept as is)
+#### 3.2 Perth: UK-wide restriction (`HUB_COUNTRY_RESTRICTIONS = { perth: "gb" }`)
 
-Perth isn't a location hub and is a different situation: its users don't want Perth, Western Australia ranked first. So in the Perth hub, **filter and entity** searches carry `countrycodes=gb` (whole UK, not just Perth and Kinross). Personal searches (signup, edit profile) don't.
+Perth ("Perth & Kinross") **is a location hub** in production (checked 2026-12-08; the original assumption that it isn't was wrong), with sector sub-hubs `perth_nature`, `perth_climatecafe`, `perth_zerowaste`, `perth_transport`, `perth_energy`, `perth_food`. Its lists only show entries located in Perth & Kinross, like any location hub. Its users don't want Perth, Western Australia ranked first. So in the Perth hub **and its sub-hubs**, **filter and entity** searches carry `countrycodes=gb` (whole UK, not just Perth and Kinross). Personal searches (signup, edit profile) don't.
 - The frontend map stays in `LocationSearchBar.tsx`. The backend already forwards `countrycodes` to LocationIQ and to the Nominatim fallback, and it's already part of the cache key (`normalize_query`).
-- No "outside the hub" info text for Perth (§3.3 only applies to location hubs).
-- Perth has no sub-hubs, so matching on the exact slug `perth` is enough. If Perth ever gets sub-hubs, or another hub needs a country restriction, move this to a hub setting (see [Open Questions §2](#open-questions)).
+- **Sub-hubs inherit the parent's country restriction** (new mode only): the frontend looks up `HUB_COUNTRY_RESTRICTIONS` by the hub's own slug, then by `hubData.parent_hub.url_slug`. The legacy paths (new toggle off) keep matching the exact slug `perth` only.
+- The "outside the hub" info text (§3.3) **is shown** in Perth and its sub-hubs, because their lists really only show Perth & Kinross entries. In the sub-hubs it names "Perth & Kinross", not the sub-hub (§3.3).
+- **Open (to be decided later):** as a location hub, Perth's *filters* also send `hub`, so they're limited to the Perth & Kinross bbox on top of `countrycodes=gb`. If filters should search the whole UK, don't send `hub` while a country restriction applies.
+- If another hub ever needs a country restriction, move this to a hub setting (see [Open Questions §2](#open-questions)).
 
 **Global option**: the hard-coded "Global" pseudo-location is **not** offered while a search is restricted (§3.1 bbox or §3.2 `countrycodes`). Everywhere else, including entity forms in a location hub, it's appended when the query matches "global", as today.
 
@@ -212,7 +220,7 @@ Creating or editing a project, event, idea or organization from inside a locatio
 **Text**: new translation key `location_outside_hub_info` in `filter_and_search_texts.ts`, shown in the **language the user has selected** (`locale` from `UserContext`, read through `getTexts`, like every other UI text). It's entity-neutral, so one text works for projects, events, ideas and organizations, on create and on edit:
 - de: "Dieser Ort liegt außerhalb des ClimateHubs {hubName}. Dein Eintrag wird deshalb nicht auf der Seite des Hubs {hubName} angezeigt."
 - en: "This location is outside the {hubName} ClimateHub, so your entry won't be listed on the {hubName} hub page."
-- `{hubName}` = `hubData.name` from `HubContext`. `HubContext` already fetches hub data with the current locale (`getHubData(hubUrl, locale)`), so the hub name is in the user's language too. Fallback: the slug. For a sub-hub of a location hub, use the sub-hub's name.
+- `{hubName}` = `hubData.name` from `HubContext`. `HubContext` already fetches hub data with the current locale (`getHubData(hubUrl, locale)`), so the hub name is in the user's language too. Fallback: the slug. For a sub-hub of a location hub, use the sub-hub's name. **Exception, Perth:** in the `perth_*` sub-hubs, use the parent's name (`hubData.parent_hub.name`, "Perth & Kinross"), not "Energy" etc. The rule is: a sub-hub that inherits its parent's country restriction (§3.2) is named after the parent.
 - No bold or other emphasis inside the text. It's plain caption text, led by a small "!" icon (see below).
 
 **Where and how it looks**: formatted like the **helper text ("subtitle") under form fields**. The reference is the short-description field in `AddSummarySection.tsx` ("Gib einen kurzen Überblick darüber, was ihr macht. …"), which is the `TextField`'s `helperText`, i.e. MUI `FormHelperText`. So:
@@ -232,7 +240,7 @@ Creating or editing a project, event, idea or organization from inside a locatio
 - after selecting a location from the suggestions,
 - on page load of an edit page whose saved location is outside the hub,
 - it disappears when the user selects a location inside the hub, or clears the field.
-- It does **not** show while the check is pending, if the check fails (network/5xx: fail silently and log), outside hubs, in custom/sector hubs, in the Perth hub, or for `locationContext` `"filter"`/`"personal"`.
+- It does **not** show while the check is pending, if the check fails (network/5xx: fail silently and log), outside hubs, in custom/sector hubs (unless they're sub-hubs of a location hub), or for `locationContext` `"filter"`/`"personal"`. It **is** shown in the Perth hub and its sub-hubs (§3.2).
 
 **"Outside" must mean exactly what the hub page does.** The hub's project/event list (`apply_hub_filter`, `organization/utility/project.py`) and organization list (`ListOrganizationsAPIView`, `organization_views.py:156ff`) both show an entity of a location hub when **all** of these hold:
 1. `loc.country == hub_locations.first().country`, **and**
@@ -401,7 +409,7 @@ The legacy client-side filtering, the `enableExactLocation` prop and `getDisplay
 - [ ] **AC-14**: No `hub`/`viewbox` is sent in sector or custom hubs, outside hubs, or in **entity** forms (create/edit project, event, idea, organization) and **personal** forms (signup, edit profile), even inside a location hub. In an Erlangen-hub create form, "Berlin" and "Deutschland" are suggested.
 - [ ] **AC-15**: Unknown `hub` slugs, or a hub without polygon geometry, behave like no hub (no error, no restriction).
 - [ ] **AC-16**: "Global" is not offered while a search is restricted (filter bbox or Perth `countrycodes`). It is offered in entity forms inside a location hub.
-- [ ] **AC-16a**: In the Perth hub, filter **and** entity searches carry `countrycodes=gb` and no `viewbox`. Typing "Perth" suggests only UK places. Other UK places ("Edinburgh", "Manchester") are still found. Signup and edit profile in the Perth hub don't send `countrycodes`.
+- [ ] **AC-16a**: In the Perth hub and its `perth_*` sub-hubs, filter **and** entity searches carry `countrycodes=gb`. Entity searches carry no `viewbox` (filters currently do, see §3.2, open). Typing "Perth" suggests only UK places. Other UK places ("Edinburgh", "Manchester") are still found. Signup and edit profile in the Perth hub don't send `countrycodes`.
 
 ### "Outside the hub" info text (§3.3)
 - [ ] **AC-16b**: On `/de/share?hub=erlangen`, selecting "Berlin" shows below the location field: "Dieser Ort liegt außerhalb des ClimateHubs Erlangen. Dein Eintrag wird deshalb nicht auf der Seite des Hubs Erlangen angezeigt." On `/en/…` it shows the English text. The project can still be saved with that location.
@@ -409,7 +417,7 @@ The legacy client-side filtering, the `enableExactLocation` prop and `getDisplay
 - [ ] **AC-16d**: On an edit page whose **saved** location is outside the hub, the info text shows right after page load, without the user touching the field.
 - [ ] **AC-16e**: Selecting a location inside the hub (for example "Erlangen", "Schlossplatz Erlangen", a café in Erlangen) shows no info text. Changing from an outside location to an inside one removes it. Clearing the field removes it.
 - [ ] **AC-16f**: "Outside" matches the hub page exactly. For each QA location, the info text shows **iff** the saved entity is then missing from the hub's project/event list (or organization list). This includes a county centred in the hub (inside), a county overlapping the hub but centred outside it (outside), and "Global" (outside).
-- [ ] **AC-16g**: No info text: while the check is pending, if the check fails, outside hubs, in custom/sector hubs, in the Perth hub, in hub filters, in signup or edit profile.
+- [ ] **AC-16g**: No info text: while the check is pending, if the check fails, outside hubs, in custom/sector hubs that aren't sub-hubs of a location hub, in hub filters, in signup or edit profile. It **is** shown in the Perth hub and its sub-hubs.
 - [ ] **AC-16h**: The info text is shown in the user's selected language (en/de), including the hub name, and switches when the language is switched.
 - [ ] **AC-16k**: The info text is led by a small "!" icon (`ErrorOutline`) in the same color as the text (not orange or red), aligned with the first line. The icon is `aria-hidden`.
 - [ ] **AC-16l**: The info text is **never** shown outside create/edit forms. A project, event or organization saved with an outside location shows no info text and triggers no coverage request on its detail page, in cards or lists, on hub pages, or in the share flow's preview step. A `disabled` location field doesn't trigger the check.
@@ -480,14 +488,14 @@ Mock `apiRequest` and feed the fixtures above.
 | name building from autocomplete `address` | §1.1: village/hamlet/district/amenity-in-village fixtures produce the same `city`/`name` as the existing `Location` rows |
 | concrete place vs area is data-driven | §7.1: café → `place_name`/`exact_address` filled, venue name. City → both empty. No `is_exact_location` in the output |
 | `perthshire` is rewritten by the alias | request `q` is "Perth and Kinross" |
-| Perth hub sends `countrycodes=gb` | AC-16a: with `"filter"` and `"entity"`, not with `"personal"`. No "Global" option while it's sent |
+| Perth hub and sub-hubs send `countrycodes=gb` | AC-16a: with `"filter"` and `"entity"`, not with `"personal"`, in `perth` and `perth_energy`. No "Global" option while it's sent. Legacy path: sub-hubs unchanged |
 | info text after selecting an outside location | AC-16b: coverage endpoint mocked `covered: false` → `FormHelperText` with hub name, text in the current locale (en and de cases) |
 | "!" icon | AC-16k: `ErrorOutline` rendered before the text, `aria-hidden`, color inherited from the helper text |
 | no info text outside forms | AC-16l: no coverage request and no info text with `disabled`, or with `locationContext` other than `"entity"`. Detail page / card render tests: no coverage request |
 | info text styling and placement | AC-16j: rendered as `FormHelperText` (not `Alert`). Shown in addition to an existing helper text, and with `hideHelperText`. Input has `aria-describedby` pointing to it |
 | info text on mount for an edit page | AC-16d: initial value → coverage request on mount |
 | info text removed | AC-16e: inside selection / cleared field → no info text. Stale response for an earlier selection ignored |
-| no info text | AC-16g: pending, request error, `applies: false`, Perth, `"filter"`, `"personal"` |
+| no info text | AC-16g: pending, request error, `applies: false`, `"filter"`, `"personal"`. Shown in Perth and `perth_energy` |
 | no "Global" option when `hub` is sent | AC-16 |
 | `parseLocation` keeps `geojson.type === null` | §5 |
 | toggle off → legacy Nominatim path unchanged | AC-25 (existing tests stay green) |
@@ -507,8 +515,8 @@ The AC-1, 2, 4, 6, 8, 9, 10, 13 queries, in both `/de` and `/en`, on: browse fil
 6. **`normalizecity=1`** always (§1.1).
 7. **No `enableExactLocation`, no `is_exact_location`, no `filterMode`.** `place_name`/`exact_address` columns stay (§7.1).
 8. **`ALIAS_FOR_SEARCH` stays.** LocationIQ autocomplete doesn't resolve `perthshire` by itself.
-9. **Perth keeps its frontend `countrycodes=gb` restriction.** Filter and entity searches in the Perth hub are limited to the UK, and there's no info text (§3.2). Perth-hub users shouldn't have to scroll past Perth, Western Australia.
-10. **Entity forms aren't hub-restricted.** Projects, events, ideas and organizations created or edited from inside a location hub may have any location. If it's outside the hub, an info text says it won't be shown on the hub page (§3.3). Perth is the exception: UK-wide restriction, no info text (§3.2).
+9. **Perth keeps its frontend `countrycodes=gb` restriction.** Filter and entity searches in the Perth hub and its sub-hubs are limited to the UK, and the info text is shown like in any location hub (§3.2). Perth-hub users shouldn't have to scroll past Perth, Western Australia.
+10. **Entity forms aren't hub-restricted.** Projects, events, ideas and organizations created or edited from inside a location hub may have any location. If it's outside the hub, an info text says it won't be shown on the hub page (§3.3). Perth (and its sub-hubs) is the exception: UK-wide restriction, with the info text (§3.2).
 11. **The info text shows on create and edit, for as long as the chosen location is outside the hub**, including right after loading an edit page.
 12. **"Outside" is decided by the backend with the hub lists' own predicate** (country + coverage), not by a frontend point-in-polygon test. Parity is enforced by a test.
 13. **`locationContext` prop (`"filter"` / `"entity"` / `"personal"`, default `"personal"`)** decides how a hub affects the location search (§3). Hub-area restriction exists only in filters.
@@ -520,10 +528,10 @@ The AC-1, 2, 4, 6, 8, 9, 10, 13 queries, in both `/de` and `/en`, on: browse fil
 ## Open Questions
 
 1. ~~Hub restriction scope~~ **Decided:** hub-area restriction only in hub filters. Entity forms aren't restricted, and show an info text instead (§3.3). Signup and edit profile: no restriction. Perth: UK restriction in filters and entity forms (§3.2).
-2. ~~Perth country restriction~~ **Decided: keep the frontend map `HUB_COUNTRY_RESTRICTIONS = { perth: "gb" }` as it is** (§3.2). Perth-hub filter and entity searches are limited to the UK, so Perth, Western Australia isn't ranked first. There's no info text for Perth. Perth has no sub-hubs, so matching the exact slug is enough. If Perth ever gets sub-hubs, or another hub needs a country restriction, move this to a hub setting in Django admin instead of extending the map.
+2. ~~Perth country restriction~~ **Decided: keep the frontend map `HUB_COUNTRY_RESTRICTIONS = { perth: "gb" }` as it is** (§3.2). Perth-hub filter and entity searches are limited to the UK, so Perth, Western Australia isn't ranked first. The info text is shown in Perth, and its `perth_*` sub-hubs inherit the restriction (updated 2026-12-14, see §3.2). If another hub needs a country restriction, move this to a hub setting in Django admin instead of extending the map.
 3. ~~`ALIAS_FOR_SEARCH`~~ **Decided:** keep it. LocationIQ autocomplete doesn't find "Perth and Kinross" for `perthshire`.
 4. ~~Production toggle state~~ **Decided:** `LOCATIONIQ_AUTOCOMPLETE` is on in production. The new behavior gets its own toggle (§8). `LOCATIONIQ_DAILY_BUDGET` stays as it is. The number of upstream calls per day should stay about the same. It only rises temporarily after the flip, because the new mode starts with an empty cache under its own key prefix, and slightly because hub `viewbox` (filters only) splits cache entries. Before the flip, confirm that LocationIQ bills `/autocomplete` calls the same as `/search` calls for our plan. For the first days after the flip, watch `AutocompletePeriodStats` (provider `locationiq`) and the fallback share in `AutocompleteStatsView`.
-5. **Name quality from autocomplete `address`, to be tested later.** See §1.1. Record fixtures (village, hamlet, city district, city, county, amenity in a village, same-name places like Herbolzheim) and compare the `simple_name`/`city` they produce with the existing `Location` rows for the same `osm_id`. If they differ noticeably, base `simple_name` on `display_place` + county/state + country instead.
+5. **Name quality from autocomplete `address`, to be tested later.** *Postcodes done (2026-12-14, see §2).* See §1.1. Record fixtures (village, hamlet, city district, city, county, amenity in a village, same-name places like Herbolzheim) and compare the `simple_name`/`city` they produce with the existing `Location` rows for the same `osm_id`. If they differ noticeably, base `simple_name` on `display_place` + county/state + country instead.
 
 ---
 
@@ -582,3 +590,10 @@ The AC-1, 2, 4, 6, 8, 9, 10, 13 queries, in both `/de` and `/en`, on: browse fil
 - 2026-11-30: Implemented. Findings folded in: an area centred inside the hub counts as inside (§3.3, AC-16f); edit pages check coverage via an entity reference because the edit APIs only return location names (§3.3); area names lose their middle part with `normalizecity=1` (§1.1, input for Open Question 5).
 - 2026-11-30: Checked against live LocationIQ /autocomplete (13 queries). The combined `tag` exclusion syntax is accepted. Peaks and rivers are excluded. Stations, airports, the Fernsehturm and postcodes are kept. "Pots" ranks Potsdam first. Lakes come back as `water:lake`, so `water:*` was added to the exclusion list. "Kassel Hbf" isn't matched (use "Kassel Hauptbahnhof").
 - 2026-11-30: Fixed: picking "Erlangen" showed "Bayern (state), Deutschland". Area names now start with the chosen place (§1.1).
+- 2026-12-14: Perth is a location hub in production, with six `perth_*` sector sub-hubs (spec assumed neither). Decided: Perth and its sub-hubs show the "outside the hub" info text, and their create/edit searches are UK-wide (sub-hubs inherit the parent's `countrycodes`, new mode only). Still open: whether Perth filters should be UK-wide instead of limited to the Perth & Kinross bbox (§3.2).
+- 2026-12-14: Info text in the `perth_*` sub-hubs names the parent "Perth & Kinross" instead of the sub-hub (exception to the sub-hub-name rule in §3.3).
+- 2026-12-14: Postcode areas are named after their town ("Germersheim, Landkreis Germersheim, Deutschland" for `76726`), the same as searching the town. Checked: the translated names (`LocationTranslation`, built from Nominatim `/lookup`) were already the same for both ("Germersheim, Deutschland" / "Germersheim, Germany").
+- 2026-12-14: Backend name builder (`format_location_name`, used for translated names) skips a middle part that repeats the place while `LOCATIONIQ_REAL_AUTOCOMPLETE` is on, matching the frontend builder (§1.1). Existing translations are not regenerated.
+- 2026-12-14: Districts named "district, city, state, country" in both builders. Postcodes named after their district first. Backend builder prefers `suburb` over `city_district` and the town (toggle on only).
+- 2026-12-14: Added `manage.py rebuild_location_names` to rename existing locations once with the new rules. The backend builder now always looks for the next larger unit with the toggle on (independent cities like Wiesbaden keep their state), matching the frontend builder.
+- 2026-12-14: `rebuild_location_names` keeps each `Location.name` in its own language (detected per row from the country, or the state for the UK); `--name-language` defaults to `auto`.

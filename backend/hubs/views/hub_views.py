@@ -1,3 +1,5 @@
+import logging
+
 from rest_framework.generics import ListAPIView
 from django.db.models import Q
 from hubs.serializers.hub import (
@@ -20,6 +22,8 @@ from location.hub_area import (
 from organization.models import Organization, Project
 from rest_framework.response import Response
 from rest_framework import status
+
+logger = logging.getLogger("django")
 
 
 class HubAPIView(APIView):
@@ -245,6 +249,20 @@ class HubLocationCoverageAPIView(APIView):
         try:
             applies, covered = location_hub_coverage(hub, dict(location_object))
         except (KeyError, TypeError, ValueError) as exc:
+            return Response(
+                {"message": "Invalid location: {}".format(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as exc:
+            # Geometry that can't be built (malformed geojson, GEOS/GDAL
+            # errors). The check is purely informational and the frontend
+            # shows nothing on an error, so answer 400 rather than 500.
+            logger.warning(
+                "Hub location coverage failed for hub %r, osm_id=%s: %s",
+                hub.url_slug,
+                location_object.get("osm_id"),
+                exc,
+            )
             return Response(
                 {"message": "Invalid location: {}".format(exc)},
                 status=status.HTTP_400_BAD_REQUEST,

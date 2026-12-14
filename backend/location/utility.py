@@ -141,8 +141,12 @@ def get_translated_location_name(location, language_code: str) -> str:
     """
     Return the translated name for a location in the given language_code.
 
-    Falls back to the canonical English name (``location.name``) when no
-    translation exists for the requested language.
+    Falls back to ``location.name`` when no translation exists for the
+    requested language. That name is in the language the location was first
+    saved in (the creator's page language), not necessarily English: the
+    translations are created afterwards by a Celery task
+    (``fetch_and_create_location_translations``), and until then the creator
+    sees the location in their own language.
 
     Expects ``location.translate_location`` to be pre-fetched (via
     ``prefetch_related("translate_location__language")``) to avoid N+1 queries.
@@ -434,30 +438,38 @@ def build_location_geometry(location_object):
     through get_multipolygon_from_geojson, which swaps to (lat, lon) as well.
     Anything comparing geometry with stored Locations (hub coverage) must be
     built here so it uses the same order.
+
+    Line geometries (streets, also street relations that /lookup returns as
+    MultiLineString) are stored as their centre point, like a LineString always
+    was. Any other geometry type (e.g. GeometryCollection) degrades to a point
+    at lat/lon with a warning instead of failing the user's save: since the
+    real autocomplete, every result type can be picked in every form.
     """
-    centre_point = None
+    location_type = location_object["type"]
     multipolygon = None
-    if location_object["type"] == "Point":
+    if location_type == "Point":
         point = GEOSGeometry(json.dumps(location_object["geojson"]))
         coords = list(point)
         centre_point = Point(coords[1], coords[0])
-
-    elif location_object["type"] == "LineString":
-        centre_point = Point(
-            float(location_object["lat"]), float(location_object["lon"])
-        )
-
-    elif (
-        location_object["type"] == "Polygon"
-        or location_object["type"] == "MultiPolygon"
-    ):
+    elif location_type in ("Polygon", "MultiPolygon"):
         multipolygon = get_multipolygon_from_geojson(location_object["geojson"])
-        centre_point = Point(
-            float(location_object["lat"]), float(location_object["lon"])
-        )
+        centre_point = _centre_point_from_lat_lon(location_object)
     else:
-        raise Exception("Unsupported location type")
+        if location_type not in ("LineString", "MultiLineString"):
+            logger.warning(
+                "Unsupported geometry type %r for osm_id=%s (%s), storing it as "
+                "a point at lat/lon",
+                location_type,
+                location_object.get("osm_id"),
+                location_object.get("name"),
+            )
+        centre_point = _centre_point_from_lat_lon(location_object)
     return centre_point, multipolygon
+
+
+def _centre_point_from_lat_lon(location_object):
+    # Stored axis order is (lat, lon), see build_location_geometry.
+    return Point(float(location_object["lat"]), float(location_object["lon"]))
 
 
 def get_multipolygon_from_geojson(geojson):
@@ -553,7 +565,35 @@ MAP_COUNTRY_TO_CODE = {
 
 # This function has an equivalent in backend/location/utility.py -> format_location_name
 # We should consider using the same codebase for these
-def format_location_name(location):
+def translation_fields_from_nominatim(nominatim_result, autocomplete_naming=None):
+    """
+    The LocationTranslation fields for one Nominatim /lookup result in one
+    language. Shared by the translation task and the rebuild_location_names
+    command, so both always compute them the same way. name_translation is ""
+    if no name can be built.
+    """
+    address = nominatim_result.get("address", {})
+    return {
+        "name_translation": format_location_name(
+            nominatim_result, autocomplete_naming=autocomplete_naming
+        ).get("name")
+        or "",
+        "city_translation": (
+            address.get("city") or address.get("town") or address.get("village")
+        ),
+        "state_translation": address.get("state"),
+        "country_translation": address.get("country"),
+    }
+
+
+def format_location_name(location, autocomplete_naming=None):
+    """
+    Name, city, state and country for a Nominatim result.
+
+    `autocomplete_naming` picks the naming rules: True for the real
+    autocomplete's rules, False for the legacy ones. None (the default) follows
+    the LOCATIONIQ_REAL_AUTOCOMPLETE toggle.
+    """
     first_part_order = [
         "hamlet",
         "village",
@@ -592,11 +632,28 @@ def format_location_name(location):
             "name": location["display_name"],
         }
 
+    # With the real autocomplete, names follow the frontend's
+    # getDisplayLocationFromAutocompleteArea (spec §1.1). Toggle off: unchanged.
+    if autocomplete_naming is None:
+        autocomplete_naming = _autocomplete_naming_enabled()
+    if autocomplete_naming:
+        # The neighbourhood a place is in before its borough, and a district
+        # before the town it belongs to: Junkersdorf (suburb) rather than
+        # Lindenthal (city_district) for "50858".
+        first_part_order = [
+            "hamlet",
+            "village",
+            "suburb",
+            "city_district",
+            *[
+                key
+                for key in first_part_order
+                if key not in ("hamlet", "village", "suburb", "city_district")
+            ],
+        ]
+
     middle_part_suffixes = ["town", "city", "county", "state"]
     first_part = get_first_part(location["address"], first_part_order)
-    middle_part = get_middle_part(
-        location["address"], middle_part_order, middle_part_suffixes
-    )
     last_part = (
         location["address"]["state"]
         if location["address"].get("country_code", "").lower()
@@ -604,7 +661,40 @@ def format_location_name(location):
         and location["address"].get("state")
         else location["address"].get("country", "")
     )
-    name = build_location_name(first_part, middle_part, last_part)
+    # With the real autocomplete, like the frontend's builder: always look for
+    # the next larger unit (legacy: only if the address has a district or
+    # county key, so independent cities like Wiesbaden lost their state), and
+    # skip a value that just repeats the place or the last part:
+    # "Germersheim, Landkreis Germersheim, Deutschland" instead of
+    # "Germersheim, Deutschland", "Wiesbaden, Hessen, Deutschland" instead of
+    # "Wiesbaden, Deutschland". A state result's first part carries " (state)",
+    # so its plain name counts as a repeat too.
+    if autocomplete_naming:
+        place = first_part.removesuffix(" (state)")
+        middle_part = get_middle_part(
+            location["address"],
+            None,
+            middle_part_suffixes,
+            skip_values=(first_part, place, last_part),
+        )
+    else:
+        middle_part = get_middle_part(
+            location["address"], middle_part_order, middle_part_suffixes
+        )
+    # A district (a place inside a city or town of another name) also names
+    # the state: "Junkersdorf, Köln, Nordrhein-Westfalen, Deutschland".
+    settlement = location["address"].get("city") or location["address"].get("town")
+    if (
+        autocomplete_naming
+        and first_part
+        and settlement
+        and settlement not in (first_part, last_part)
+    ):
+        name = build_district_location_name(
+            first_part, settlement, location["address"].get("state"), last_part
+        )
+    else:
+        name = build_location_name(first_part, middle_part, last_part)
 
     # For certain locations our automatic name generation doesn't work. In this case we
     # want to override the name with a custom one
@@ -616,6 +706,17 @@ def format_location_name(location):
         "country": location["address"].get("country", ""),
         "name": name,
     }
+
+
+def build_district_location_name(district, city, state, last_part):
+    """
+    "district, city, state, country". The state is left out when it repeats
+    the city (Berlin, Hamburg) or is already the last part (UK). Mirrors the
+    frontend's buildDistrictLocationName.
+    """
+    include_state = state and state not in (city, last_part)
+    parts = [district, city, state if include_state else "", last_part]
+    return ", ".join(part for part in parts if part)
 
 
 def build_location_name(first_part, middle_part, last_part):
@@ -656,13 +757,35 @@ def get_first_part(address, order):
     return ""
 
 
-def get_middle_part(address, order, suffixes):
-    for loc_type_descriptor in order:
-        if loc_type_descriptor in address.keys():
-            for suffix in suffixes:
-                if suffix in address.keys():
-                    return address[suffix]
+def get_middle_part(address, order, suffixes, skip_values=()):
+    """
+    The middle part of a location name: the first `suffixes` value, if the
+    address has any of the `order` keys at all (order=None: no such condition).
+    Values in `skip_values` (e.g. the first and last part) are skipped in favour
+    of the next suffix; with no skip_values this is the legacy behavior, where
+    a repeated value is dropped later by build_location_name without being
+    replaced.
+    """
+    if order is not None and not any(key in address for key in order):
+        return ""
+    for suffix in suffixes:
+        value = address.get(suffix)
+        if suffix in address and value not in skip_values:
+            return value
     return ""
+
+
+def _autocomplete_naming_enabled():
+    """
+    Names built with the real autocomplete's rules (see format_location_name):
+    no repeated middle part, districts before boroughs and towns, and
+    "district, city, state, country" for districts. Tied to
+    LOCATIONIQ_REAL_AUTOCOMPLETE, so that with the toggle off the translated
+    names stay exactly as on master (spec AC-25).
+    """
+    from location.providers import locationiq_real_autocomplete_enabled
+
+    return locationiq_real_autocomplete_enabled()
 
 
 def get_location_with_range(query_params):
