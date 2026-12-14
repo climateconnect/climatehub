@@ -305,10 +305,11 @@ ClimateConnect API supports two authentication methods:
 | 18 | request declined | requester |
 | 19 | request accepted by another admin | other admins |
 | 20 | request declined by another admin | other admins |
+| 21 | requester withdrew the request (in-app only, no email) | all project admins except the requester |
 
 Fields used by these types (all additive, `null` when not applicable):
 - `project.project_type`: the project type object (`type_id`: `project`, `idea` or `event`), on every notification that carries a `project`.
-- `membership_request_id`: id of the join request (types 9, 10, 18, 19, 20).
+- `membership_request_id`: id of the join request (types 9, 10, 18, 19, 20, 21).
 - `membership_request_decided_by_name`: full name of the admin who decided, for types 19 and 20 only.
 - `membership_requester`: the requester's profile stub (existing).
 
@@ -961,7 +962,7 @@ When `is_test=true`, the subject is prefixed with `[TEST] ` so the organiser can
 
 #### Project membership requests
 
-- `POST /api/projects/{url_slug}/request_membership/{user_slug}/`: a former member (left or removed) can request to join again. A pending or rejected request still returns 400 "Request already exists to join project".
+- `POST /api/projects/{url_slug}/request_membership/{user_slug}/`: a former member (left or removed) can request to join again. A pending, approved or rejected request still returns 400 "Request already exists to join project". A withdrawn request no longer blocks: a new request row is created and the withdrawn one is kept (#2424).
 - `POST /api/projects/{url_slug}/leave/` and `DELETE /api/projects/{url_slug}/members/{id}/`: the user's approved join request for the project is deleted in the same transaction.
 - Approving a request for a user with an inactive membership reactivates it with role `Member`.
 
@@ -1363,7 +1364,9 @@ Body: `{ "user_availability": <id>, "message": <string> }`
 - The message must be at most 500 characters, otherwise `400` with a `message` error (not truncated).
 - A non-string `message` returns `400`.
 
-A duplicate request returns `400` ("Request already exists to join project"). Success returns `{ "requestId": <id> }`. The message is returned by the endpoints below.
+A duplicate request returns `400` ("Request already exists to join project"): at most one non-withdrawn request per user and project (partial unique index `unique_non_withdrawn_request_per_user_project`), so pending, approved and rejected requests block, withdrawn ones don't. Two concurrent requests create one row; the other gets the same `400`. Success returns `{ "requestId": <id> }`. The message is returned by the endpoints below.
+
+`GET /api/projects/<url_slug>/my_interactions/` (authenticated) returns, among others, `has_requested_to_join` (the caller has a **pending** request for the project) and `open_join_request_id` (id of that pending request or `null`; #2424). Nothing about decided or withdrawn requests is returned.
 
 ### Single join request
 
@@ -1371,14 +1374,22 @@ A duplicate request returns `400` ("Request already exists to join project"). Su
 
 Response: `{ id, user_profile, message, requested_at, request_status, decided_at, decided_by, response_chat_uuid, is_admin }`
 
-- `request_status`: `pending` | `approved` | `rejected`; `decided_at` is the approval/rejection time or `null`; `message` is `""` if none (plain text, returned as stored).
+- `request_status`: `pending` | `approved` | `rejected` | `withdrawn`; `decided_at` is the time the request left pending (approval, rejection or withdrawal) or `null`; `message` is `""` if none (plain text, returned as stored).
 - Project admins (active members with role type All or ReadWrite; inactive members are treated like any other user) get the full payload including `decided_by` (profile stub or `null`).
 - The requesting user can read their own request; `decided_by` is **omitted** from their response. `response_chat_uuid` (chat UUID or `null`, issue #2311) is likewise admin-only.
 - Anyone else: `403` (`401` if not authenticated). `404` if the project/request doesn't exist or the request belongs to another project or an organization.
 
-`GET /api/projects/<url_slug>/requesters/` (admins) lists open requests, newest first, now with `message` and `requested_at` in addition to `id` and `user_profile`.
+`GET /api/projects/<url_slug>/requesters/` (admins) lists open (status pending) requests, newest first, now with `message` and `requested_at` in addition to `id` and `user_profile`.
 
-`POST .../request_membership/<approve|reject>/<request_id>/` returns `409` if the request was already decided (the decision is not overwritten).
+`POST .../request_membership/<approve|reject>/<request_id>/` returns `409` if the request was already decided or withdrawn (the decision is not overwritten).
+
+### Withdraw a join request (issue #2424)
+
+`POST /api/projects/<url_slug>/request_membership/<request_id>/withdraw/` (authenticated; only the requester). Does not read the feature toggle.
+
+Checks, in this order: `401` not authenticated; `404` unknown request, or it belongs to another project or an organization; `403` the caller is not the requester (project admins too); then, with the request locked, `409 {"message": "Request has already been decided"}` if it is not pending (approved, rejected or already withdrawn). Success: `200 {"message": "Operation succeeded"}`.
+
+In one transaction: status `withdrawn`, `withdrawn_at` set (`decided_by` stays empty), all admins' type 9 notifications for the request deleted, one type 21 notification for every project admin except the requester. No email, no notification to the requester. No response contains `decided_by` or the deciding admin's identity. Respond (chat) keeps working on a withdrawn request; approve / reject return `409`.
 
 ### Respond to a join request (issue #2311)
 

@@ -35,6 +35,16 @@ jest.mock("./JoinRequestDetailDialog", () => ({
     ) : null,
 }));
 jest.mock("../../../public/lib/joinRequestOperations");
+jest.mock("./OwnJoinRequest", () => ({
+  __esModule: true,
+  default: ({ requestId, onWithdrawn }) => (
+    <div>
+      own-request-{requestId}
+      <button onClick={() => onWithdrawn(false)}>withdrawn</button>
+      <button onClick={() => onWithdrawn(true)}>already-decided</button>
+    </div>
+  ),
+}));
 jest.mock("./../profile/ProfilePreviews", () => ({ __esModule: true, default: () => null }));
 
 const setToggle = (enabled: boolean) =>
@@ -180,6 +190,73 @@ describe("ProjectTeamContent join button", () => {
   });
 });
 
+describe("ProjectTeamContent own join request", () => {
+  const renderOwn = ({
+    openJoinRequestId = 11 as number | null,
+    requested = true,
+    onJoinRequestWithdrawn = jest.fn(),
+    onMembersRefreshed = jest.fn(),
+  } = {}) => {
+    render(
+      <ThemeProvider theme={theme}>
+        <UserContext.Provider value={{ locale: "en", user: { id: 2 } } as any}>
+          <ProjectTeamContent
+            project={project(ROLE_TYPES.all_type)}
+            handleSendProjectJoinRequest={jest.fn()}
+            requestedToJoinProject={requested}
+            openJoinRequestId={openJoinRequestId}
+            onJoinRequestWithdrawn={onJoinRequestWithdrawn}
+            onMembersRefreshed={onMembersRefreshed}
+          />
+        </UserContext.Provider>
+      </ThemeProvider>
+    );
+    return { onJoinRequestWithdrawn, onMembersRefreshed };
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery = {};
+    (getMembershipRequests as jest.Mock).mockResolvedValue([]);
+  });
+
+  it("shows the row to the requester when the toggle is on", () => {
+    setToggle(true);
+    renderOwn();
+    expect(screen.getByText("own-request-11")).toBeInTheDocument();
+    // the requester is no admin, so the admin list isn't loaded
+    expect(getMembershipRequests).not.toHaveBeenCalled();
+  });
+
+  it("hides the row when the toggle is off", () => {
+    setToggle(false);
+    renderOwn();
+    expect(screen.queryByText("own-request-11")).not.toBeInTheDocument();
+  });
+
+  it("hides the row without an open request", () => {
+    setToggle(true);
+    renderOwn({ openJoinRequestId: null, requested: false });
+    expect(screen.queryByText(/own-request/)).not.toBeInTheDocument();
+  });
+
+  it("clears the requested state after a withdraw", () => {
+    setToggle(true);
+    const { onJoinRequestWithdrawn, onMembersRefreshed } = renderOwn();
+    fireEvent.click(screen.getByText("withdrawn"));
+    expect(onJoinRequestWithdrawn).toHaveBeenCalled();
+    expect(onMembersRefreshed).not.toHaveBeenCalled();
+  });
+
+  it("clears the requested state and refreshes the team after a 409", async () => {
+    setToggle(true);
+    const { onJoinRequestWithdrawn, onMembersRefreshed } = renderOwn();
+    fireEvent.click(screen.getByText("already-decided"));
+    expect(onJoinRequestWithdrawn).toHaveBeenCalled();
+    await waitFor(() => expect(onMembersRefreshed).toHaveBeenCalled());
+  });
+});
+
 describe("ProjectTeamContent marking notifications read", () => {
   // Types: 9 = join_project_request, 10 = project_join_request_approved, 19 = ..._approved_admins
   const notification = (id, type, requestId) => ({
@@ -233,6 +310,7 @@ describe("ProjectTeamContent marking notifications read", () => {
       opened,
       notification(2, 9, 8),
       notification(3, 19, 9),
+      notification(4, 21, 9),
     ]);
     await waitFor(() => expect(setNotificationsRead).toHaveBeenCalledTimes(1));
     expect(setNotificationsRead).toHaveBeenCalledWith("token", [opened], "en");

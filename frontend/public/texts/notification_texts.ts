@@ -83,6 +83,10 @@ export default function getNotificationTexts({ idea, project, requesterName, dec
       en: `${requesterName}'s request to join "${project?.name}" was declined.`,
       de: `Die Mitmachanfrage von ${requesterName} für „${project?.name}“ wurde abgelehnt.`,
     },
+    join_request_was_withdrawn: {
+      en: `${requesterName} withdrew their request to join "${project?.name}".`,
+      de: `${requesterName} hat die Mitmachanfrage für „${project?.name}“ zurückgezogen.`,
+    },
     now_follows_your_organization: {
       en: "now follows your organisation",
       de: "folgt jetzt deiner Organisation",

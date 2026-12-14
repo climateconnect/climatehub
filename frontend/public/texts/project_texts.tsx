@@ -223,9 +223,9 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       en: "Discussion",
       de: "Diskussion",
     },
-    you_have_successfully_left_the_project: {
-      en: "You have successfully left the project.",
-      de: "Du hast das Projekt erfolgreich verlassen.",
+    you_have_left_the_project_team: {
+      en: "You have left the project team.",
+      de: "Du hast das Projektteam verlassen.",
     },
     please_log_in_to_follow_a_project: {
       en: "Please log in to follow a project.",
@@ -272,17 +272,13 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       en: "Are you sure that you want to remove your like from this project?",
       de: "Bist du sicher, dass du dieses Projekt nicht mehr liken möchtest?",
     },
-    do_you_really_want_to_leave_this_project: {
-      en: "Do you really want to leave this project?",
-      de: "Möchtest du dieses Projekt wirklich verlassen?",
+    leave_team_confirm_title: {
+      en: "Leave team?",
+      de: "Team verlassen?",
     },
-    are_you_sure_that_you_want_to_leave_this_project: {
-      en: "Are you sure that you want to leave this project?",
-      de: "Bist du dir sicher, dass du dieses Projekt verlassen möchtest",
-    },
-    you_wont_be_part_of_the_team_anymore: {
-      en: "You won't be part of the team anymore.",
-      de: "Du wirst kein Teil dieses Teams mehr sein.",
+    leave_team_confirm_text: {
+      en: "Are you sure you want to leave this project team?",
+      de: "Bist du dir sicher, dass du dieses Projektteam verlassen möchtest?",
     },
     you_are_the_only_member_of_this_project: {
       en: (
@@ -1324,6 +1320,10 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
       en: "Declined",
       de: "Abgelehnt",
     },
+    join_request_status_withdrawn: {
+      en: "Withdrawn",
+      de: "Zurückgezogen",
+    },
     join_request_decided_on: {
       en: "on",
       de: "am",
@@ -1387,6 +1387,38 @@ export default function getProjectTexts({ project, user, url_slug, locale, creat
     open_join_requests_view: {
       en: "View",
       de: "Ansehen",
+    },
+    own_join_request_title: {
+      en: "Your join request",
+      de: "Deine Mitmachanfrage",
+    },
+    own_join_request_withdraw: {
+      en: "Withdraw request",
+      de: "Anfrage zurückziehen",
+    },
+    own_join_request_withdraw_confirm_title: {
+      en: "Withdraw your request?",
+      de: "Anfrage zurückziehen?",
+    },
+    own_join_request_withdraw_confirm_text: {
+      en: "The admins will be informed. You can send a new request later.",
+      de: "Die Admins werden informiert. Du kannst später eine neue Anfrage senden.",
+    },
+    own_join_request_withdraw_confirm: {
+      en: "Withdraw",
+      de: "Zurückziehen",
+    },
+    own_join_request_withdrawn: {
+      en: "Your join request has been withdrawn.",
+      de: "Deine Mitmachanfrage wurde zurückgezogen.",
+    },
+    own_join_request_already_decided: {
+      en: "Your request has already been decided.",
+      de: "Über deine Anfrage wurde bereits entschieden.",
+    },
+    own_join_request_withdraw_error: {
+      en: "Your request could not be withdrawn. Please try again.",
+      de: "Deine Anfrage konnte nicht zurückgezogen werden. Bitte versuche es erneut.",
     },
     project_requesters_dialog_title: {
       en: "Open requests to join project",

@@ -86,7 +86,14 @@ type Props = {
 
 type LoadError = "not_found" | "no_permission" | "other" | null;
 
-const STATUS_COLOR = { pending: "warning", approved: "success", rejected: "error" } as const;
+const STATUS_COLOR = {
+  pending: "warning",
+  approved: "success",
+  rejected: "error",
+  // neutral grey (theme chip variant), so it isn't read as a rejection; "default"
+  // would use the theme's dark teal action.selected with dark text
+  withdrawn: "secondary",
+} as const;
 
 export default function JoinRequestDetailDialog({
   open,

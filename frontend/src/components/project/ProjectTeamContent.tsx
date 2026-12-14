@@ -19,6 +19,7 @@ import { JOIN_REQUESTS_CHANGED_EVENT } from "../../../public/lib/joinRequestOper
 import { getMembershipRequests } from "../../../public/lib/projectOperations";
 import JoinRequestDetailDialog from "./JoinRequestDetailDialog";
 import OpenJoinRequestsList, { OpenJoinRequest } from "./OpenJoinRequestsList";
+import OwnJoinRequest from "./OwnJoinRequest";
 import JoinButton, { showJoinButton } from "./Buttons/JoinButton";
 import { replaceUrlKeepingRouterState } from "../../utils/replaceUrl";
 
@@ -82,6 +83,8 @@ export default function TeamContent({
   onMembersRefreshed,
   handleSendProjectJoinRequest,
   requestedToJoinProject,
+  openJoinRequestId,
+  onJoinRequestWithdrawn,
   leaveProject,
 }: any) {
   const { user, locale, notifications, setNotificationsRead, refreshNotifications } = useContext(
@@ -175,6 +178,12 @@ export default function TeamContent({
     />
   ) : null;
 
+  // After a 409 the request may have been approved, so the team may have changed too.
+  const handleOwnRequestWithdrawn = async (alreadyDecided: boolean) => {
+    if (onJoinRequestWithdrawn) onJoinRequestWithdrawn();
+    if (alreadyDecided && onMembersRefreshed) await onMembersRefreshed();
+  };
+
   const joinButton =
     handleSendProjectJoinRequest && showJoinButton(project, user) ? (
       <StyledJoinButton
@@ -201,6 +210,13 @@ export default function TeamContent({
         {joinButton}
         {joinRequestsEnabled && isAdmin && (
           <OpenJoinRequestsList requests={openRequests} onSelect={setSelectedRequestId} />
+        )}
+        {joinRequestsEnabled && requestedToJoinProject && openJoinRequestId != null && (
+          <OwnJoinRequest
+            projectUrlSlug={project.url_slug}
+            requestId={openJoinRequestId}
+            onWithdrawn={handleOwnRequestWithdrawn}
+          />
         )}
         {user && !!project.team.find((m) => m.id === user.id) && (
           <>

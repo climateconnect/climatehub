@@ -35,6 +35,7 @@ class Notification(models.Model):
     PROJECT_JOIN_REQUEST_REJECTED = 18
     PROJECT_JOIN_REQUEST_APPROVED_ADMINS = 19
     PROJECT_JOIN_REQUEST_REJECTED_ADMINS = 20
+    PROJECT_JOIN_REQUEST_WITHDRAWN_ADMINS = 21
     NOTIFICATION_TYPES = (
         (BROADCAST, "broadcast"),
         (PRIVATE_MESSAGE, "private_message"),
@@ -62,6 +63,10 @@ class Notification(models.Model):
         (
             PROJECT_JOIN_REQUEST_REJECTED_ADMINS,
             "project_join_request_rejected_admins",
+        ),
+        (
+            PROJECT_JOIN_REQUEST_WITHDRAWN_ADMINS,
+            "project_join_request_withdrawn_admins",
         ),
     )
 

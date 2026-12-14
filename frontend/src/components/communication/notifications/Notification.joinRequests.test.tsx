@@ -22,7 +22,8 @@ const setToggle = (enabled: boolean) =>
     toggles: {},
   });
 
-// Types: 9 wants to join, 10 accepted, 18 declined, 19/20 accepted/declined (other admins)
+// Types: 9 wants to join, 10 accepted, 18 declined, 19/20 accepted/declined (other admins),
+// 21 withdrawn (admins)
 const makeNotification = (type: number, overrides: any = {}) => ({
   id: 1,
   notification_type: type,
@@ -119,6 +120,16 @@ describe("join request notifications", () => {
       expect(linkHref()).toBe("/projects/solar-roof?hub=erlangen&join_request=42");
     });
 
+    it("withdrawn links to the request, with and without hub", () => {
+      renderNotification(makeNotification(21), { hubUrl: "erlangen" });
+      expect(linkHref()).toBe("/projects/solar-roof?hub=erlangen&join_request=42");
+    });
+
+    it("withdrawn links to the request without hub", () => {
+      renderNotification(makeNotification(21));
+      expect(linkHref()).toBe("/projects/solar-roof?join_request=42");
+    });
+
     it("wants to join links to the request when the toggle is on", () => {
       renderNotification(makeNotification(9), { hubUrl: "erlangen" });
       expect(linkHref()).toBe("/projects/solar-roof?hub=erlangen&join_request=42");
@@ -156,6 +167,25 @@ describe("join request notifications", () => {
       ).toBeInTheDocument();
     });
 
+    it("withdrawn", () => {
+      renderNotification(makeNotification(21));
+      expect(
+        screen.getByText('Jane Doe withdrew their request to join "Solar Roof".')
+      ).toBeInTheDocument();
+    });
+
+    it("withdrawn, German", () => {
+      renderNotification(makeNotification(21), { locale: "de" });
+      expect(
+        screen.getByText("Jane Doe hat die Mitmachanfrage für „Solar Roof“ zurückgezogen.")
+      ).toBeInTheDocument();
+    });
+
+    it("withdrawn without requester data still renders", () => {
+      renderNotification(makeNotification(21, { membership_requester: null }));
+      expect(linkHref()).toBe("/projects/solar-roof?join_request=42");
+    });
+
     it("falls back when the deciding admin is unknown", () => {
       renderNotification(makeNotification(19));
       expect(
@@ -165,14 +195,17 @@ describe("join request notifications", () => {
   });
 
   describe("clicking marks read", () => {
-    it.each([10, 18, 19, 20])("type %s: marks only this one read, then navigates", async (type) => {
-      const notification = makeNotification(type);
-      renderNotification(notification);
-      fireEvent.click(screen.getByRole("link"));
-      await waitFor(() => expect(assign).toHaveBeenCalledWith(linkHref()));
-      expect(context.hideNotification).toHaveBeenCalledWith(1);
-      expect(context.setNotificationsRead).toHaveBeenCalledWith("token", [notification], "en");
-    });
+    it.each([10, 18, 19, 20, 21])(
+      "type %s: marks only this one read, then navigates",
+      async (type) => {
+        const notification = makeNotification(type);
+        renderNotification(notification);
+        fireEvent.click(screen.getByRole("link"));
+        await waitFor(() => expect(assign).toHaveBeenCalledWith(linkHref()));
+        expect(context.hideNotification).toHaveBeenCalledWith(1);
+        expect(context.setNotificationsRead).toHaveBeenCalledWith("token", [notification], "en");
+      }
+    );
 
     it("wants to join with the toggle on", async () => {
       renderNotification(makeNotification(9));

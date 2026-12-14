@@ -176,7 +176,8 @@ def create_project_join_request_notification(
 def clear_project_join_request_notifications(request_id):
     """
     Removes the "wants to join your project" notifications of all admins for a
-    join request, read or unread. Called once the request has been decided.
+    join request, read or unread. Called once the request has been decided or
+    withdrawn.
     Returns the number of deleted rows.
     """
     deleted, _ = UserNotification.objects.filter(
@@ -242,6 +243,32 @@ def create_project_join_request_outcome_admin_notification(request_id, approved)
             if approved
             else Notification.PROJECT_JOIN_REQUEST_REJECTED_ADMINS
         ),
+        membership_request=request,
+    )
+    for admin in recipients:
+        create_user_notification(admin, notification)
+
+
+def create_project_join_request_withdrawn_admin_notification(request_id):
+    """
+    Tells the admins of the project that the requester withdrew their join request.
+    In-app only, no emails. The requester is not notified.
+    :param request_id: Id of the withdrawn MembershipRequest
+    :type request_id: int
+    """
+    request = MembershipRequests.objects.select_related("target_project").get(
+        id=request_id
+    )
+    recipients = [
+        admin
+        for admin in get_project_admin_creators(request.target_project)
+        if admin.id != request.user_id
+    ]
+    if not recipients:
+        return
+
+    notification = Notification.objects.create(
+        notification_type=Notification.PROJECT_JOIN_REQUEST_WITHDRAWN_ADMINS,
         membership_request=request,
     )
     for admin in recipients:

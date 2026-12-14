@@ -58,8 +58,8 @@ def remove_membership_requests(user, project):
     """
     Deletes every join request of a user for a project, whatever its status, after
     an admin added them to the team directly. The direct add is the latest state,
-    so pending, approved and rejected requests are all obsolete. Linked notifications
-    are deleted by cascade. Returns the number of deleted requests.
+    so pending, approved, rejected and withdrawn requests are all obsolete. Linked
+    notifications are deleted by cascade. Returns the number of deleted requests.
     """
     obsolete_requests = MembershipRequests.objects.filter(
         user=user, target_project=project
@@ -118,13 +118,17 @@ class MembershipRequestsManager:
             self.message = kwargs["message"]
             self.membership_request = None
 
-            # check if the request exists already
-            n = MembershipRequests.objects.filter(
-                user=self.user,
-                target_membership_type=self.membership_target.value,
-                target_project_id=self.project,
-                target_organization_id=self.organization,
-            ).count()
+            # check if the request exists already; withdrawn requests don't block
+            n = (
+                MembershipRequests.objects.filter(
+                    user=self.user,
+                    target_membership_type=self.membership_target.value,
+                    target_project_id=self.project,
+                    target_organization_id=self.organization,
+                )
+                .exclude(request_status=RequestStatus.WITHDRAWN.value)
+                .count()
+            )
 
             if n > 0:
                 self.validation_failed = True

@@ -192,7 +192,7 @@ No requester row and no withdraw button. The legacy modal and badge don't show w
 All new texts exist in EN and DE, as in *Texts* (approved).
 
 ### AC-15: Tests
-- Backend: withdraw success (status, timestamp, `decided_by` empty, type 9 gone for all admins, type 21 for every admin, no email); 403 for an admin and for another user; 404 unknown / wrong project; 409 for approved / rejected / withdrawn; both race orders (AC-4); approve / reject on withdrawn → 409; respond on withdrawn works; `has_requested_to_join` and the requesters list exclude withdrawn; re-request after withdraw creates a second row; rejected and approved still block; concurrent create yields one open request; direct add / leave / both commands with several rows; `cleanup_stale_membership_requests` deletes a withdrawn request of an active member (dry run lists it with status `WITHDRAWN`, no error), keeps a withdrawn request of a non-member, and keeps a member's withdrawn row out of the "approved without membership" category; the migration on a database with existing rows; the privacy cases of AC-17.
+- Backend: withdraw success (status, timestamp, `decided_by` empty, type 9 gone for all admins, type 21 for every admin, no email); 403 for an admin and for another user; 404 unknown / wrong project; 409 for approved / rejected / withdrawn; both race orders (AC-4); approve / reject on withdrawn → 409; respond on withdrawn works; `has_requested_to_join` and the requesters list exclude withdrawn; re-request after withdraw creates a second row; rejected and approved still block; concurrent create yields one open request; direct add / leave / both commands with several rows; `cleanup_stale_membership_requests` deletes a withdrawn request of an active member (dry run lists it with status `WITHDRAWN`, no error), keeps a withdrawn request of a non-member, and keeps a member's withdrawn row out of the "approved without membership" category; the privacy cases of AC-17. (No automated migration test, Harald 2026-12-14: the constraint behaviour is tested; the migration was applied, reversed and re-applied by hand on a dev database with existing rows.)
 - No real emails (memory "Tests never send real emails", #2328 AC-11): patch `send_join_project_request_email` where type 9 is created; patch `create_user_notification` where tests don't assert on `UserNotification`.
 - Frontend: requester row visible only to the requester with toggle on; confirmation (back / confirm); success, 409 and error paths; Join button active again; row appears after sending; dialog with status withdrawn (no decision buttons, Respond present when its toggle is on); type 21 renderer (EN/DE, link with and without hub, click marks read).
 
@@ -469,7 +469,7 @@ Resolved by Harald, 2026-12-10: (1) texts approved as proposed; (2) requester ro
 - [x] Harald: AC-17 narrowed to "never expose the decider"; open question 5 resolved (2026-12-10)
 - [x] Harald: texts approved, open questions 1–4 resolved (Decision 11 changed) (2026-12-10)
 - [x] Archie: System impact
-- [ ] Implementation (backend, frontend, docs)
+- [x] Implementation (backend, frontend, docs) (2026-12-14)
 - [ ] Code review, validation
 
 ---

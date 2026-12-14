@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 class Command(BaseCommand):
     help = (
         "Deletes the admins' JOIN_PROJECT_REQUEST user notifications whose join "
-        "request has already been approved or rejected."
+        "request is no longer pending (approved, rejected or withdrawn)."
     )
 
     def add_arguments(self, parser):
@@ -27,11 +27,13 @@ class Command(BaseCommand):
         stale = list(
             UserNotification.objects.filter(
                 notification__notification_type=Notification.JOIN_PROJECT_REQUEST,
-                notification__membership_request__request_status__in=[
-                    RequestStatus.APPROVED.value,
-                    RequestStatus.REJECTED.value,
-                ],
-            ).select_related("notification")
+            )
+            .exclude(
+                notification__membership_request__request_status=(
+                    RequestStatus.PENDING.value
+                )
+            )
+            .select_related("notification")
         )
         for un in stale:
             msg = (

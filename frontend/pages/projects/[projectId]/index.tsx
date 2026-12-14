@@ -134,6 +134,7 @@ export async function getServerSideProps(ctx) {
       following: userInteractions.following,
       liking: userInteractions.liking,
       hasRequestedToJoin: userInteractions.has_requested_to_join,
+      openJoinRequestId: userInteractions.open_join_request_id ?? null,
       isRegistered: userInteractions.is_registered ?? false,
       hasAttended: userInteractions.has_attended ?? false,
       adminCancelled: userInteractions.admin_cancelled ?? false,
@@ -155,6 +156,7 @@ export default function ProjectPage({
   following,
   liking,
   hasRequestedToJoin,
+  openJoinRequestId,
   isRegistered,
   hasAttended,
   adminCancelled,
@@ -171,15 +173,20 @@ export default function ProjectPage({
   const [message, setMessage] = useState({ message: undefined, messageType: undefined });
   const [isUserFollowing, setIsUserFollowing] = useState(following);
   const [isUserLiking, setIsUserLiking] = useState(liking);
-  const [requestedToJoinProject, setRequestedToJoinProject] = useState(hasRequestedToJoin);
+  // "Requested" state of the Join button and the id of the own open request (team tab row).
+  // The id can be unknown while requested, e.g. after an "already exists" answer.
+  const [joinRequest, setJoinRequest] = useState({
+    requested: hasRequestedToJoin,
+    openRequestId: openJoinRequestId,
+  });
   const [followingChangePending, setFollowingChangePending] = useState(false);
   const [likingChangePending, setLikingChangePending] = useState(false);
 
-  // Re-sync with fresh SSR props, e.g. after leaving the team (same-URL router.push keeps state)
+  // Re-sync with fresh SSR props (a same-URL router.push keeps state)
   useEffect(() => {
     setCurrentMembers(members);
-    setRequestedToJoinProject(hasRequestedToJoin);
-  }, [members, hasRequestedToJoin]);
+    setJoinRequest({ requested: hasRequestedToJoin, openRequestId: openJoinRequestId });
+  }, [members, hasRequestedToJoin, openJoinRequestId]);
   const [numberOfLikes, setNumberOfLikes] = useState(project?.number_of_likes);
   const [numberOfFollowers, setNumberOfFollowers] = useState(project?.number_of_followers);
   const { CUSTOM_HUB_URLS, locale, user } = useContext(UserContext);
@@ -238,8 +245,12 @@ export default function ProjectPage({
     setLikingChangePending(pending);
   };
 
-  const handleJoinRequest = (newValue) => {
-    setRequestedToJoinProject(newValue);
+  // Without a new id (e.g. "already exists") keep the one already known.
+  const handleJoinRequest = (requested: boolean, openRequestId: number | null = null) => {
+    setJoinRequest((prev) => ({
+      requested,
+      openRequestId: requested ? openRequestId ?? prev.openRequestId : null,
+    }));
   };
 
   const refreshMembers = async () => {
@@ -319,7 +330,8 @@ export default function ProjectPage({
               similarProjects={similarProjects}
               handleHideContent={handleHideContent}
               showSimilarProjects={showSimilarProjects}
-              requestedToJoinProject={requestedToJoinProject}
+              requestedToJoinProject={joinRequest.requested}
+              openJoinRequestId={joinRequest.openRequestId}
               handleJoinRequest={handleJoinRequest}
               onMembersRefreshed={refreshMembers}
               hubSupporters={hubSupporters}
