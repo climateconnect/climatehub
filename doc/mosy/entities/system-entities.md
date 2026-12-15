@@ -42,8 +42,11 @@ This document defines the core system entities for Climate Connect, serving as t
   - `name`: String
   - `type`: Enum (NGO, Startup, Corporate)
   - `description`: Text
+  - `about`: Text (legacy plain text, kept while the `ORGANIZATION_ABOUT_RICH_TEXT` toggle exists)
+  - `about_html`: Rich text (HTML, same allowlist as the project description; limit 8 000 text / 40 000 HTML characters). Translations: `about_html_translation`.
   - `logo`: ImageURL
 - **Relationships**:
+  - Has Many `RichTextImageUsage` (images used in its About, any language version).
   - Has Many `Project` (Owner).
   - Has Many `OrganizationMember` (Staff/Volunteers).
   - Has Many `Hub` (Affiliations).
@@ -254,7 +257,7 @@ This document defines the core system entities for Climate Connect, serving as t
 
 ## 9. Rich-Text Images
 
-Images inside rich-text descriptions. v1: project description only; built to serve other rich-text fields (e.g. organisation description) without redesign. Spec: `doc/spec/20260708_1302_rich_text_image_support.md`.
+Images inside rich-text descriptions. Project description and organisation About. Specs: `doc/spec/20260708_1302_rich_text_image_support.md`, `doc/spec/20261215_0712_issue_2435_organization_about_rich_text.md`.
 
 ### RichTextImage
 - **Definition**: One uploaded image. Uploaded before and independently of the entity save; owned by the uploading user, not by a project or organisation.
@@ -276,12 +279,13 @@ Images inside rich-text descriptions. v1: project description only; built to ser
 ### RichTextImageUsage
 - **Definition**: Records that an image appears in one rich-text field of one entity, in any of its language versions.
 - **Properties**:
-  - `field`: Choice (v1: `project_description`).
+  - `field`: Choice (`project_description`, `organization_about`).
   - `created_at`: DateTime.
 - **Relationships**:
   - FK → `RichTextImage` (CASCADE).
-  - FK → `Project`, nullable (CASCADE: deleting the project unlinks its images, the images stay). Further entity types get their own nullable FK.
+  - FK → `Project`, nullable (CASCADE: deleting the project unlinks its images, the images stay). 
+  - FK → `Organization`, nullable (CASCADE: deleting the organisation unlinks its images, the images stay). Further entity types get their own nullable FK.
 - **Rules**:
-  - Exactly one entity FK is set. UNIQUE `(image, project, field)`.
+  - Exactly one entity FK is set. UNIQUE `(image, project, field)` and UNIQUE `(image, organization, field)`, each only where that FK is set.
   - Maintained only by the save-time sync: after each save the usages are reconciled with the image ids found in the persisted HTML of the original and all translations.
   - An image may be added to an entity's text only if the saving user owns it or it is already used in that entity.
