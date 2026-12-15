@@ -29,21 +29,6 @@ export async function startPrivateChat(profile, token, locale) {
   }
 }
 
-export async function joinIdeaGroupChat({ idea, token, locale }) {
-  try {
-    const resp = await apiRequest({
-      method: "post",
-      url: `/api/ideas/${idea.url_slug}/join_chat/`,
-      payload: {},
-      token: token,
-      locale: locale,
-    });
-    return resp.data;
-  } catch (error) {
-    console.error(error);
-  }
-}
-
 export const parseParticipants = (participants, user) => {
   return participants.map((p) => ({
     ...p.user_profile,
@@ -73,7 +58,6 @@ export async function getChat(chat_uuid, token, locale) {
       participants: parseParticipants(resp.data.participants, resp.data.user),
       title: resp.data.name,
       id: resp.data.id,
-      idea: resp.data.related_idea,
     };
   } catch (e: any) {
     console.log(e?.response);

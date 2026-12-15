@@ -159,7 +159,7 @@ backend/
 │   ├── models/                    # Location with PostGIS
 │   └── views/                     # Location API
 │
-├── ideas/                         # Idea sharing system
+├── ideas/                         # DEPRECATED: old Idea entity, frontend removed, backend cleanup pending (#1817)
 │   ├── models/                    # Idea, IdeaComment, IdeaRating, IdeaSupporter
 │   ├── serializers/               # Idea serializers
 │   └── views/                     # Idea API
@@ -181,7 +181,7 @@ backend/
 | **chat_messages** | Real-time messaging via WebSockets | MessageParticipants, Message, Participant |
 | **hubs** | Geographic and sector-based communities | Hub, HubTheme, HubAmbassador |
 | **location** | Geographic data with spatial queries | Location (PostGIS) |
-| **ideas** | Idea proposals and collaboration | Idea, IdeaComment, IdeaSupporter |
+| **ideas** | **Deprecated.** Old standalone Idea entity (not the "idea" project type). No longer used by the frontend; backend still present, cleanup pending ([#1817](https://github.com/climateconnect/climatehub/issues/1817)) | Idea, IdeaComment, IdeaSupporter |
 
 ### API Design Patterns
 
@@ -210,7 +210,7 @@ backend/
 /api/hubs/                            # Hub listing
 /api/hubs/{url_slug}/                 # Hub detail by slug
 
-/api/ideas/                           # Idea listing/creation
+/api/ideas/                           # DEPRECATED (#1817): old Idea entity, unused by the frontend
 /api/chat/messages/                   # Message history
 ```
 
@@ -292,7 +292,6 @@ frontend/
 │   ├── projects/
 │   ├── organizations/
 │   ├── hubs/
-│   ├── ideas/
 │   └── ...
 │
 ├── src/
@@ -304,7 +303,6 @@ frontend/
 │   │   ├── project/               # Project pages
 │   │   ├── hub/                   # Hub pages
 │   │   ├── communication/         # Chat, notifications
-│   │   ├── ideas/                 # Idea pages
 │   │   └── indexPage/             # Homepage components
 │   │
 │   ├── context/                   # React Context providers

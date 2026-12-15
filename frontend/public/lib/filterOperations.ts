@@ -95,7 +95,7 @@ export function splitFiltersFromQueryObject(queryObject, possibleFilters): any {
  * filters. Returns an object with the new filter data, as well
  * as other options.
  *
- * @param {string} type one of ["projects", "organizations", "members", "ideas"]
+ * @param {string} type one of ["projects", "organizations", "members"]
  * @param {Object} filters the old filters: something like {"location": "", etc... } // TODO: create type definition for filters
  * @param {Object} newFilters the new filters after a change happened
  * @param {boolean} closeFilters

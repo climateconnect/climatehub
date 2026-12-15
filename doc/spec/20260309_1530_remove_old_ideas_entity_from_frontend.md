@@ -82,6 +82,7 @@ Status legend: **Done** = already removed on master, **To do** = part of this ta
 | `Notification.tsx`: the idea-type rendering branch (fallback link to `/projects/<idea slug>`, hard-coded "commented on your idea") and the `idea` argument passed to `getTexts` | To do: remove, idea notifications render nothing (D1) |
 | `Notification.tsx` `NOTIFICATION_TYPES`: `idea_comment`, `reply_to_idea_comment`, `person_joined_idea` | **Keep** as reserved placeholders. Add a comment saying the list is matched by index to the backend `Notification.NOTIFICATION_TYPES`, so the entries must stay until the backend changes (D1) |
 | `frontend/public/texts/notification_texts.ts`: `joined_your_idea` key and the `idea` parameter | To do |
+| `frontend/public/texts/notification_texts.ts`: `send_a_Message_to_welcome_them_in_the_group_chat` (added with the idea notifications in 8c76912c5, last use removed in #2229; found during implementation) | To do |
 | `frontend/pages/_app.tsx`: `idea_supporter_chat` check | To do (D2) |
 
 ### 5. Chat: old idea group chats (D2)
@@ -121,7 +122,7 @@ Before removing a text key, confirm it has no dynamic usage.
 ### 9. Documentation (D5)
 
 Mark the ideas entity as **deprecated** (frontend removed, backend still present, backend cleanup pending, link to issue #1817) in:
-- `doc/architecture.md` (ideas app in the module tree, the module table, the `/api/ideas/` route list)
+- `doc/architecture.md` (ideas app in the module tree, the module table, the `/api/ideas/` route list; also remove the frontend tree entries `pages/ideas/` and `src/components/ideas/`, which no longer exist)
 - `doc/api-documentation.md` (the "Ideas" feature bullet and the Ideas endpoint section)
 - `doc/domain-entities.md` (the Idea entities section and the references)
 
@@ -171,7 +172,7 @@ These must return zero hits:
 - `/api/ideas/`, `joinIdeaGroupChat`
 - `#ideas`, `?idea=`
 - `relatedIdea`, `related_idea`, `idea_supporter_chat`
-- `joined_your_idea`, `commented on your idea`
+- `joined_your_idea`, `commented on your idea`, `send_a_Message_to_welcome_them_in_the_group_chat`
 - `here_you_can_discuss`, `everybody_who_clicked_join_is_in_this_group`
 - `your_ideas`, `this_users_ideas`, `not_involved_in_any_ideas_yet`, `search_ideas_in_location`, `my_ideas`
 
@@ -289,3 +290,4 @@ All "To do" items in sections 1–8 were checked. They belong to the old `Idea` 
 - 2026-12-15: Revalidated against master. Items done in 99507ee06 (#2229) and e36de0ba2 (#2189) are marked. The new idea notification fallback (broken link), the settings toggles, the chat idea chain, the `_app.tsx` check and unused texts were added. Line numbers were replaced with file + symbol. Decisions D1–D5 were confirmed by Harald. The GitHub issue (#1817) was linked. Backend leftovers were moved to Out of Scope. Next step: Archie for system impact analysis.
 - 2026-12-15: Archie filled in System impact and updated `doc/mosy/entities/system-entities.md`.
 - 2026-12-15: D3 revised. The Settings email toggles are out of scope, because the backend requires both keys on every save; the separate email-settings task handles them. Archie's options (a)/(b)/(c) were resolved by deferring to that task. Unread-badge point closed after a prod count (23 rows, all from 2023 or earlier): accepted minor impact, cleaned up in the backend follow-up.
+- 2026-12-15: Implemented on branch `remove-old-ideas-frontend`. Also removed the unused `send_a_Message_to_welcome_them_in_the_group_chat` key and the stale `pages/ideas/` / `src/components/ideas/` lines in `doc/architecture.md` (both approved by Harald). Lint, type check and full Jest suite pass.

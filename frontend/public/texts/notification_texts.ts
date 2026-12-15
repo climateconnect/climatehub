@@ -6,7 +6,7 @@ const getProjectTypeTerms = (project) => {
   return { en: "project", de: "das Projekt" };
 };
 
-export default function getNotificationTexts({ idea, project, requesterName, deciderName }) {
+export default function getNotificationTexts({ project, requesterName, deciderName }) {
   const projectTypeTerms = getProjectTypeTerms(project);
   return {
     message_from: {
@@ -42,14 +42,6 @@ export default function getNotificationTexts({ idea, project, requesterName, dec
     go_to_inbox: {
       en: "Go to Inbox",
       de: "Zum Posteingang",
-    },
-    joined_your_idea: {
-      en: `is now participating in your idea ${idea?.name}`,
-      de: `macht jetzt bei der Idee "${idea?.name}" mit`,
-    },
-    send_a_Message_to_welcome_them_in_the_group_chat: {
-      en: "Send a message in the chat to welcome them!",
-      de: "Schreibe eine Willkommensnachricht in den Chat!",
     },
     mentioned_you_in_comment_about_project: {
       en: `has mentioned you in a comment`,

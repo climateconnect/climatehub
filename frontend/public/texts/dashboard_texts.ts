@@ -22,14 +22,6 @@ export default function getDashboardTexts({ user, hubName }) {
       en: `Great that you're here! Here you can see what is being done for the climate in ${hubName} and how you can get involved!`,
       de: `Schön, dass du da bist! Hier siehst du, was ${dePrep} ${hubName} für das Klima getan wird und kannst mitmachen!`,
     },
-    create_idea: {
-      en: "Create Idea",
-      de: "Idee erstellen",
-    },
-    my_ideas: {
-      en: "My Ideas",
-      de: "Meine Ideen",
-    },
     share_project: {
       en: "Share a project",
       de: "Ein Projekt teilen",

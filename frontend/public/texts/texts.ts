@@ -11,7 +11,6 @@ import getFaqTexts from "./faq_texts";
 import getFilterAndSearchTexts from "./filter_and_search_texts";
 import general_texts from "./general_texts.json";
 import getHubTexts from "./getHubTexts";
-import getIdeaTexts from "./idea_texts";
 import getLandingPageTexts from "./landing_page_texts";
 import navigation_texts from "./navigation_texts.json";
 import getNotificationTexts from "./notification_texts";
@@ -34,7 +33,6 @@ type Page =
   | "filter_and_search"
   | "general"
   | "hub"
-  | "idea"
   | "landing_page"
   | "navigation"
   | "notification"
@@ -50,7 +48,6 @@ type Args<P extends Page> = {
   hubName?: string;
   /** Hub slug (e.g. "perth"), used for hub-aware links and to apply `custom_hub_texts`. */
   hubUrl?: string;
-  idea?: any;
   isNarrowScreen?: boolean;
   locale: CcLocale;
   organization?: string;
@@ -73,7 +70,6 @@ export default function getTexts<P extends Page>({
   goal,
   hubName,
   hubUrl,
-  idea,
   isNarrowScreen,
   locale,
   organization,
@@ -108,17 +104,9 @@ export default function getTexts<P extends Page>({
     }),
     general: general_texts,
     hub: getHubTexts({ hubName: hubName, hubAmbassador: hubAmbassador }),
-    idea: getIdeaTexts({
-      idea: idea,
-      // user: user,
-      // url_slug: url_slug,
-      // locale: locale,
-      creator: creator,
-    }),
     landing_page: getLandingPageTexts({ classes: classes, isNarrowScreen: isNarrowScreen }),
     navigation: navigation_texts,
     notification: getNotificationTexts({
-      idea: idea,
       project: project,
       requesterName: requesterName,
       deciderName: deciderName,

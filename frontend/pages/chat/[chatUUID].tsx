@@ -46,7 +46,6 @@ export async function getServerSideProps(ctx) {
       chatUUID: ctx.query["chatUUID"],
       rolesOptions: rolesOptions,
       chat_id: chat.id,
-      idea: chat.idea,
     },
   };
 }
@@ -60,7 +59,6 @@ export default function Chat({
   hasMore,
   rolesOptions,
   chat_id,
-  idea,
 }) {
   const token = new Cookies().get("auth_token");
   const { chatSocket, user, socketConnectionState, locale } = useContext(UserContext);
@@ -278,7 +276,6 @@ export default function Chat({
           setParticipants={setParticipants}
           handleChatWindowClose={handleChatWindowClose}
           leaveChat={requestLeaveChat}
-          relatedIdea={idea}
         />
       ) : (
         <PageNotFound itemName="Chat" returnText={texts.return_to_inbox} returnLink="/inbox" />

@@ -78,7 +78,6 @@ export default function ChatContent({
   handleToggleMemberManagementExpanded,
   showSendHelper,
   setShowSendHelper,
-  relatedIdea,
   emptyConversationLead,
 }) {
   const { locale } = useContext(UserContext);
@@ -116,7 +115,6 @@ export default function ChatContent({
           isPrivateChat={isPrivateChat}
           title={title}
           texts={texts}
-          relatedIdea={relatedIdea}
           emptyConversationLead={emptyConversationLead}
         />
       )}

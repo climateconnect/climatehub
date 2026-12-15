@@ -88,7 +88,6 @@ function mockChatApiResponses(messages: any[] = [], opts: { messagesFail?: boole
           user: { id: me.id },
           name: "",
           id: 5,
-          related_idea: null,
         },
       });
     }

@@ -630,7 +630,7 @@ Re-registered — cancelled_at reset to NULL, cancelled_by reset to NULL (row re
 
 **Summary**: Chat conversations between users.
 
-**Description**: Represents a chat conversation, either one-on-one or group messaging. Can be associated with an idea for collaboration discussions. Tracks conversation creator and creation timestamp.
+**Description**: Represents a chat conversation, either one-on-one or group messaging. Can be associated with an idea for collaboration discussions (deprecated: the old Idea entity; the frontend ignores `related_idea`, see section 5). Tracks conversation creator and creation timestamp.
 
 **Relationships**:
 - **ForeignKey**: `User` (created_by), `Idea` (related_idea - nullable)
@@ -736,6 +736,8 @@ Re-registered — cancelled_at reset to NULL, cancelled_by reset to NULL (row re
 ---
 
 ## 5. Idea Entities (ideas)
+
+> **Deprecated.** The old standalone Idea entity (`Idea`, `IdeaComment`, `IdeaRating`, `IdeaSupporter`) is no longer used by the frontend. The backend `ideas` app, the `MessageParticipants.related_idea` link and notification types 13–15 (kept as reserved placeholders) are still present until the backend cleanup tracked in [#1817](https://github.com/climateconnect/climatehub/issues/1817). This is unrelated to projects of type "idea", which are an active feature (see `Project`).
 
 ### Idea
 
@@ -1025,7 +1027,7 @@ Hub
     ├── Ideas (via main_hub/hub_shared_in)
     └── Donation Goals (via hub)
 
-Idea
+Idea (deprecated, see section 5)
 ├── Creator (User ForeignKey)
 ├── Organization (ForeignKey - optional)
 ├── Main Hub (ForeignKey)
@@ -1037,7 +1039,7 @@ Idea
 
 MessageParticipants (Chat)
 ├── Creator (User ForeignKey)
-├── Related Idea (ForeignKey - optional)
+├── Related Idea (ForeignKey - optional, deprecated)
 ├── Messages (Message)
 ├── Participants (Participant with Roles)
 └── Message Receivers (MessageReceiver)

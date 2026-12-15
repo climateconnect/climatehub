@@ -21,7 +21,7 @@ The ClimateConnect API is built with Django REST Framework and provides endpoint
 - **Organizations**: Discover and manage climate organizations
 - **Members**: Find climate activists and collaborators
 - **Hubs**: Access location-based and sector-based climate hubs
-- **Ideas**: Share and discover climate action ideas
+- **Ideas** (deprecated): the old standalone Idea entity. The frontend no longer uses it; the backend endpoints still exist until the cleanup in [#1817](https://github.com/climateconnect/climatehub/issues/1817). Projects of type "idea" are a separate, active feature (see Projects)
 - **Messaging**: Private and group chat functionality
 
 **Base URLs:**
@@ -1095,7 +1095,9 @@ The frontend does this through `ResponsiveImage` /
 | `/api/hubs/` | GET | No | List all hubs |
 | `/api/hubs/{hub_slug}/` | GET | No | Get hub details |
 
-### Ideas
+### Ideas (deprecated)
+
+> **Deprecated.** These endpoints serve the old standalone Idea entity, not projects of type "idea". The frontend no longer calls them. They are still present in the backend until the cleanup tracked in [#1817](https://github.com/climateconnect/climatehub/issues/1817).
 
 | Endpoint | Method | Auth Required | Description |
 |----------|--------|---------------|-------------|

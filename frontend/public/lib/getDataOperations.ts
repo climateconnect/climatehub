@@ -9,16 +9,12 @@ export async function getDataFromServer({
   urlEnding,
   hubUrl,
   locale,
-  idea,
   location,
 }) {
   let url = `/api/${type}/?page=${page}`;
 
   if (hubUrl) {
     url += `&hub=${hubUrl}`;
-  }
-  if (idea) {
-    url += `&idea=${idea}`;
   }
 
   // Handle query params as well. Invariant: `urlEnding` is a `URLSearchParams.toString()`

@@ -36,7 +36,6 @@ export default function MessagingLayout({
   chat_id,
   handleChatWindowClose,
   leaveChat,
-  relatedIdea,
 }) {
   const { user, locale } = useContext(UserContext);
   const texts = getTexts({ page: "chat", locale: locale });
@@ -136,7 +135,6 @@ export default function MessagingLayout({
           handleMessageKeydown={handleMessageKeydown}
           onSendMessage={onSendMessage}
           handleToggleMemberManagementExpanded={handleToggleMemberManagementExpanded}
-          relatedIdea={relatedIdea}
         />
       ) : (
         <ChatMemberManagementOverlay
