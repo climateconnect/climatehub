@@ -2,6 +2,7 @@ import {
   getAutocompleteSimpleName,
   getDisplayLocationFromExactLocation,
   getDisplayLocationFromLocation,
+  getVenueNameWithoutStreet,
   isConcretePlaceResult,
   parseLocation,
 } from "./locationOperations";
@@ -323,6 +324,41 @@ describe("real autocomplete results", () => {
     expect(getAutocompleteSimpleName(station)).toBe(
       "Kassel Hauptbahnhof, Rainer-Dierichs-Platz 1, Kassel, Germany"
     );
+  });
+
+  it("doesn't repeat the street of an address without a name of its own", () => {
+    // A building:* address result: LocationIQ puts the street into address.name.
+    const address = {
+      source: "autocomplete",
+      osm_id: "509398905",
+      osm_type: "way",
+      class: "building",
+      type: "yes",
+      lat: "49.83",
+      lon: "8.45",
+      display_place: "Rathausstraße",
+      display_address: "1b, Allmendfeld, Gernsheim, Hessen, Deutschland",
+      geojson: { type: null, coordinates: null },
+      address: {
+        name: "Rathausstraße",
+        road: "Rathausstraße",
+        house_number: "1b",
+        city: "Allmendfeld",
+        state: "Hessen",
+        country: "Deutschland",
+      },
+    };
+    expect(getAutocompleteSimpleName(address)).toBe("Rathausstraße 1b, Allmendfeld, Deutschland");
+    const parsed = parseLocation(address);
+    expect(parsed.name).toBe("Rathausstraße 1b, Allmendfeld, Deutschland");
+    expect(parsed.place_name).toBe("");
+    expect(parsed.exact_address).toBe("Rathausstraße 1b");
+  });
+
+  it("keeps a venue name that only starts like its street", () => {
+    expect(getVenueNameWithoutStreet("Haus", "Haus am See 3")).toBe("Haus");
+    expect(getVenueNameWithoutStreet("Café X", "Hauptstraße 1")).toBe("Café X");
+    expect(getVenueNameWithoutStreet("Hauptstraße", "Hauptstraße")).toBe("");
   });
 
   it("names a village by the village, then its county", () => {

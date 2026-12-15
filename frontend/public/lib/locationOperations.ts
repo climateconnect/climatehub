@@ -271,6 +271,27 @@ const buildStreetAddress = (location): string => {
   return houseNumber ? `${road} ${houseNumber}` : road;
 };
 
+/**
+ * The venue's own name, or "" if it's only the street of `streetAddress`: an
+ * address without a name of its own comes with its street as name
+ * ("Rathausstraße" for "Rathausstraße 1b"), which would otherwise be shown
+ * twice ("Rathausstraße, Rathausstraße 1b, …").
+ * Mirrored in backend/location/utility.py -> venue_name_without_street.
+ */
+export function getVenueNameWithoutStreet(placeName: string, streetAddress: string): string {
+  const name = (placeName ?? "").trim();
+  const street = (streetAddress ?? "").trim();
+  if (name && street) {
+    if (name.toLowerCase() === street.toLowerCase()) return "";
+    // "Rathausstraße 1b": the street plus a house number.
+    const prefix = name.toLowerCase() + " ";
+    if (street.toLowerCase().startsWith(prefix) && /^\d/.test(street.slice(prefix.length))) {
+      return "";
+    }
+  }
+  return name;
+}
+
 const buildCityAndCountryPart = (city: string, country: string, firstPart: string): string => {
   const shouldIncludeCity = firstPart !== city && city;
   return shouldIncludeCity ? `${city}, ${country}` : country;
@@ -284,8 +305,10 @@ export function getDisplayLocationFromExactLocation(location): DisplayLocation {
   const isConcretePlace = isAutocompleteResult(location)
     ? isConcretePlaceResult(location)
     : isExactLocation(location);
-  const firstPart = isConcretePlace ? getPlaceSpecificName(location) : "";
   const middlePart = isConcretePlace ? buildStreetAddress(location) : "";
+  const firstPart = isConcretePlace
+    ? getVenueNameWithoutStreet(getPlaceSpecificName(location), middlePart)
+    : "";
   const city = getCityOrCountyName(location.address);
   const country =
     MAP_STATE_AS_COUNTRY_CODES.has(location?.address?.country_code?.toLowerCase()) &&
@@ -400,13 +423,6 @@ export function parseLocation(location, isConcretePlace = false) {
     ? getDisplayLocationFromExactLocation(location)
     : getDisplayLocationFromLocation(location);
 
-  //placeName is the name of the concrete building, e.g. "City Hall"
-  let placeName: string = "";
-
-  if (concretePlace) {
-    placeName = getPlaceSpecificName(location);
-  }
-
   //For exact locations we also want the address in the format `<streetname> <number>`
   let exactAddress: string = "";
 
@@ -414,6 +430,14 @@ export function parseLocation(location, isConcretePlace = false) {
     exactAddress =
       location.address.road +
       (location.address.house_number ? ` ${location.address.house_number}` : "");
+  }
+
+  //placeName is the name of the concrete building, e.g. "City Hall". Empty
+  //for a plain address, whose "name" is only its street.
+  let placeName: string = "";
+
+  if (concretePlace) {
+    placeName = getVenueNameWithoutStreet(getPlaceSpecificName(location), exactAddress);
   }
   return {
     type: getLocationType(location),

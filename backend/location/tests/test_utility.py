@@ -802,6 +802,9 @@ class TestLocationFilterUsesTheAreaOutline(TestCase):
     def setUp(self):
         post_save.disconnect(find_location_translations, sender=Location)
         self.addCleanup(post_save.connect, find_location_translations, sender=Location)
+        # Outline misses are cached; start and end each test without any.
+        cache.clear()
+        self.addCleanup(cache.clear)
 
     def _hamburg(self, osm_class, outline=None):
         return Location.objects.create(
@@ -862,6 +865,36 @@ class TestLocationFilterUsesTheAreaOutline(TestCase):
     def test_failed_outline_fetch_keeps_filtering_by_the_point(self, fetch):
         self._hamburg("place")
         self.assertIsInstance(self._filter()["location"], Point)
+
+    @patch("location.utility._fetch_geometry_from_provider", return_value=None)
+    def test_failed_outline_fetch_is_not_repeated(self, fetch):
+        # The list endpoints are open to anyone: a miss is remembered, so
+        # Nominatim isn't asked again on every filtered request.
+        self._hamburg("place")
+        self._filter()
+        self._filter()
+        self.assertEqual(fetch.call_count, 1)
+
+    @patch("location.utility._fetch_geometry_from_provider")
+    def test_relation_without_area_is_not_fetched_again(self, fetch):
+        fetch.return_value = {"type": "MultiLineString", "coordinates": []}
+        self._hamburg("place")
+        self.assertIsInstance(self._filter()["location"], Point)
+        self._filter()
+        self.assertEqual(fetch.call_count, 1)
+
+    @patch("location.utility._fetch_geometry_from_provider")
+    def test_outline_is_fetched_again_after_the_miss_expired(self, fetch):
+        from location.utility import outline_miss_cache_key
+
+        fetch.return_value = None
+        hamburg = self._hamburg("place")
+        self._filter()
+        cache.delete(outline_miss_cache_key("R", hamburg.osm_id))  # TTL over
+        fetch.return_value = HAMBURG_GEOJSON
+
+        self.assertNotIsInstance(self._filter()["location"], Point)
+        self.assertEqual(fetch.call_count, 2)
 
     @patch("location.utility._fetch_geometry_from_provider")
     def test_venue_inside_the_city_is_found(self, fetch):

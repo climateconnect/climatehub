@@ -309,6 +309,35 @@ class TestRebuildLocationNames(TestCase):
         self.assertEqual(germersheim_de.state_translation, "Rheinland-Pfalz")
         self.assertEqual(germersheim_de.country_translation, "Deutschland")
 
+    def test_area_with_legacy_place_name_is_rebuilt_as_an_area(self):
+        # The legacy project/event form filled place_name for towns too.
+        town = Location.objects.create(
+            name="Germersheim, Germany",
+            place_name="Germersheim",
+            city="Germersheim",
+            country="Germany",
+            osm_id=904764,
+            osm_type="R",
+            osm_class="place",
+            osm_class_type="town",
+        )
+        LocationTranslation.objects.create(
+            location=town,
+            language=self.de,
+            name_translation="Germersheim, Deutschland",
+            venue_name_translation="Germersheim, Deutschland",
+        )
+        self._run("--apply")
+
+        town.refresh_from_db()
+        self.assertEqual(town.name, "Germersheim, Landkreis Germersheim, Germany")
+        translation = self._translation(town, self.de)
+        self.assertEqual(
+            translation.name_translation,
+            "Germersheim, Landkreis Germersheim, Deutschland",
+        )
+        self.assertIsNone(translation.venue_name_translation)
+
     def test_apply_keeps_each_location_names_language(self):
         # Location.name is in the creator's language (shown on edit pages and
         # until the translations exist): only its format changes.

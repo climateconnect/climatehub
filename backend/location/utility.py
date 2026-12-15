@@ -3,6 +3,7 @@ import logging
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.contrib.gis.geos import (
     GEOSGeometry,
@@ -100,8 +101,35 @@ def format_exact_location_name(
     else:
         city_and_country = display_country or ""
 
-    name = _build_location_name(place_name or "", exact_address or "", city_and_country)
+    name = _build_location_name(
+        venue_name_without_street(place_name, exact_address),
+        exact_address or "",
+        city_and_country,
+    )
     return CUSTOM_NAME_MAPPINGS.get(name, name)
+
+
+def venue_name_without_street(place_name, exact_address):
+    """
+    The venue's own name, or "" if it's only the street of `exact_address`:
+    an address without a name of its own comes with its street as name
+    ("Rathausstraße" for "Rathausstraße 1b"), which would otherwise be shown
+    twice ("Rathausstraße, Rathausstraße 1b, …"). Mirrors the frontend's
+    getVenueNameWithoutStreet.
+    """
+    place_name = (place_name or "").strip()
+    street = (exact_address or "").strip()
+    if place_name and street:
+        # lower(), not casefold(): casefold turns "ß" into "ss", which shifts
+        # the lengths the house-number check below relies on.
+        if place_name.lower() == street.lower():
+            return ""
+        # "Rathausstraße 1b": the street plus a house number.
+        prefix = place_name.lower() + " "
+        rest = street[len(prefix) :]
+        if street.lower().startswith(prefix) and rest[:1].isdigit():
+            return ""
+    return place_name
 
 
 def get_translated_exact_location_name(location, language_code: str) -> str:
@@ -153,7 +181,7 @@ def get_translated_location_name(location, language_code: str) -> str:
 
     Expects ``location.translate_location`` to be pre-fetched.
     """
-    if location.place_name or location.exact_address:
+    if is_concrete_place(location):
         return get_translated_exact_location_name(location, language_code)
     return get_translated_area_name(location, language_code)
 
@@ -629,8 +657,22 @@ def translation_fields_from_nominatim(nominatim_result, autocomplete_naming=None
     }
 
 
+# OSM classes of areas (country, city, village, district, postcode, ...).
+# Mirrors the frontend's isConcretePlaceResult.
+AREA_OSM_CLASSES = ("place", "boundary", "global")
+
+
 def is_concrete_place(location):
-    """A venue (café, station, street): place_name or exact_address is set."""
+    """
+    A venue (café, station, street, address): place_name or exact_address is
+    set, and it isn't an area. The class check matters for older rows: the
+    legacy project/event form also filled place_name for villages and towns
+    (class "place"), and those rows are shared with every other entity at
+    that place, which must show the area name ("Fuldabrück, Landkreis
+    Kassel, Deutschland"), not a venue-style one.
+    """
+    if (location.osm_class or "") in AREA_OSM_CLASSES:
+        return False
     return bool(location.place_name or location.exact_address)
 
 
@@ -721,11 +763,9 @@ def save_creator_location_translation(location, location_object, language_code):
         return None
     try:
         with transaction.atomic():
-            is_venue = bool(
-                location_object.get("place_name")
-                or location_object.get("exact_address")
-                or is_concrete_place(location)
-            )
+            # Decided by the stored row (same OSM object and class as the
+            # pick), so the translation matches how every page shows it.
+            is_venue = is_concrete_place(location)
             return LocationTranslation.objects.create(
                 location=location,
                 language=language,
@@ -942,6 +982,14 @@ def _autocomplete_naming_enabled():
     return locationiq_real_autocomplete_enabled()
 
 
+# How long a failed outline lookup in _location_with_outline is remembered.
+OUTLINE_MISS_CACHE_TTL = 24 * 60 * 60
+
+
+def outline_miss_cache_key(osm_type, osm_id):
+    return f"location:outline_miss:{_osm_type_char(osm_type)}{osm_id}"
+
+
 def _location_with_outline(location):
     """
     For filtering by an area (an OSM relation: city, region, country), make
@@ -955,7 +1003,9 @@ def _location_with_outline(location):
 
     So: prefer the newest row of the same OSM object (any class) that has an
     outline; if there's none, fetch the outline once from Nominatim and store
-    it on this row. If that fails too, the row is returned as it is.
+    it on this row. If that fails too, the row is returned as it is, and the
+    miss is cached (OUTLINE_MISS_CACHE_TTL) so the list endpoints, which are
+    open to anyone, don't ask Nominatim again on every request.
     """
     if (
         location is None
@@ -974,8 +1024,13 @@ def _location_with_outline(location):
     )
     if with_outline is not None:
         return with_outline
+    miss_key = outline_miss_cache_key(location.osm_type, location.osm_id)
+    if cache.get(miss_key):
+        return location
     geojson = _fetch_geometry_from_provider(location.osm_id, location.osm_type)
     if not geojson or geojson.get("type") not in ("Polygon", "MultiPolygon"):
+        # Lookup failed, or the object has no area (e.g. a route relation).
+        cache.set(miss_key, True, OUTLINE_MISS_CACHE_TTL)
         return location
     try:
         location.multi_polygon = get_multipolygon_from_geojson(geojson)
@@ -986,6 +1041,7 @@ def _location_with_outline(location):
             exc,
         )
         location.multi_polygon = None
+        cache.set(miss_key, True, OUTLINE_MISS_CACHE_TTL)
         return location
     # save() (not update()) so hubs using this location refresh their area.
     location.save(update_fields=["multi_polygon"])

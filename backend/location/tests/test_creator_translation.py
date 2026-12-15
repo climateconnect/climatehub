@@ -424,3 +424,102 @@ class TestVenuesShowTheirVenueNameEverywhere(TestCase):
             get_location_name(project, "en"),
             "Cologne Cathedral, Domkloster 4, Cologne, Germany",
         )
+
+
+class TestAreasWithLegacyPlaceNameAreNoVenues(TestCase):
+    """
+    The legacy project/event form also filled place_name for villages and
+    towns (class "place"). Such shared rows are areas: every page shows their
+    area name, and a new pick stores the area name, not a venue name.
+    """
+
+    def setUp(self):
+        self.de = Language.objects.get(language_code="de")
+        with patch("location.signals.fetch_and_create_location_translations"):
+            self.village = Location.objects.create(
+                name="Fuldabrück, Germany",
+                place_name="Fuldabrück",
+                city="Fuldabrück",
+                country="Germany",
+                osm_id=1234567,
+                osm_type="R",
+                osm_class="place",
+                osm_class_type="village",
+            )
+
+    def _village(self):
+        return Location.objects.prefetch_related("translate_location__language").get(
+            pk=self.village.pk
+        )
+
+    @tag("location")
+    def test_is_not_a_concrete_place(self):
+        from location.utility import is_concrete_place
+
+        self.assertFalse(is_concrete_place(self.village))
+        self.assertFalse(
+            is_concrete_place(Location(osm_class="boundary", place_name="Brussel"))
+        )
+        self.assertTrue(
+            is_concrete_place(Location(osm_class="amenity", place_name="Café X"))
+        )
+
+    @tag("location")
+    def test_pages_show_the_area_name(self):
+        from location.utility import get_translated_location_name
+
+        LocationTranslation.objects.create(
+            location=self.village,
+            language=self.de,
+            name_translation="Fuldabrück, Landkreis Kassel, Deutschland",
+        )
+        self.assertEqual(
+            get_translated_location_name(self._village(), "de"),
+            "Fuldabrück, Landkreis Kassel, Deutschland",
+        )
+
+    @tag("location")
+    @patch("location.signals.fetch_and_create_location_translations")
+    def test_picking_it_stores_the_area_name(self, task):
+        picked = _picked(
+            "Fuldabrück, Landkreis Kassel, Deutschland",
+            1234567,
+            city="Fuldabrück",
+            state="Hessen",
+            osm_class="place",
+            osm_class_type="village",
+        )
+        location = get_location(picked, language_code="de")
+
+        self.assertEqual(location.pk, self.village.pk)
+        translation = _translations(location)["de"]
+        self.assertEqual(
+            translation.name_translation, "Fuldabrück, Landkreis Kassel, Deutschland"
+        )
+        self.assertIsNone(translation.venue_name_translation)
+
+
+class TestVenueNameWithoutStreet(TestCase):
+    @tag("location")
+    def test_address_without_own_name_shows_the_street_once(self):
+        from location.utility import format_exact_location_name
+
+        self.assertEqual(
+            format_exact_location_name(
+                place_name="Rathausstraße",
+                exact_address="Rathausstraße 1b",
+                city="Allmendfeld",
+                state="Hessen",
+                country="Deutschland",
+            ),
+            "Rathausstraße 1b, Allmendfeld, Deutschland",
+        )
+
+    @tag("location")
+    def test_venue_names_are_kept(self):
+        from location.utility import venue_name_without_street
+
+        self.assertEqual(venue_name_without_street("Café X", "Hauptstraße 1"), "Café X")
+        self.assertEqual(venue_name_without_street("Haus", "Haus am See 3"), "Haus")
+        self.assertEqual(venue_name_without_street("Hauptstraße", "Hauptstraße"), "")
+        self.assertEqual(venue_name_without_street("Kölner Dom", ""), "Kölner Dom")

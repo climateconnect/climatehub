@@ -1222,6 +1222,19 @@ def send_notification_email(user_id, notification_id):
   `POST /api/hubs/{slug}/location_coverage/` whether the hub's lists would show the entity
   (`location/hub_area.py::location_hub_coverage`, mirroring `apply_hub_filter`), and show an info text
   if not. The Perth hub keeps a frontend `countrycodes=gb` restriction.
+- **Location filter outlines**: filtering by a relation (city, region) whose row has no polygon uses
+  the newest row of the same OSM object that has one, or fetches the outline once from Nominatim
+  `/lookup` and stores it (`location/utility.py::_location_with_outline`). A failed lookup, or an
+  object without an area, is remembered in the Django cache (`location:outline_miss:<R id>`, 24 h),
+  so the public list endpoints don't call Nominatim again on every request.
+- **Location names**: pages show `LocationTranslation` in the page language (see
+  `doc/domain-entities.md`). To bring existing rows in line with the real autocomplete's naming
+  rules, run `manage.py rebuild_location_names` **once, right after** switching
+  `LOCATIONIQ_REAL_AUTOCOMPLETE` on in an environment: dry run by default (`--report <csv>`),
+  `--apply` writes. It rebuilds every row's translations from Nominatim `/lookup` and
+  **overwrites** them, including the ones users stored by picking a location since the flip, so
+  don't re-run it later without reading the report. About ceil(locations / 50) × languages
+  requests, 1 per second.
 - **Caching**: 24h sliding TTL capped at 48h absolute, LRU-bounded to
   `LOCATION_PROXY_CACHE_MAX_ENTRIES` (default 1000). Polygon coordinates are stripped before caching —
   they are 85–99% of a payload and autocomplete only renders names; full geometry is re-fetched
