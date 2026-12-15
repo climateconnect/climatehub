@@ -2,10 +2,12 @@ from unittest.mock import Mock, patch
 
 import requests
 from celery.exceptions import Retry
+from django.core.cache import cache
 from django.db.models.signals import post_save
 from django.test import TestCase, override_settings
 
 from climateconnect_api.models.language import Language
+from feature_toggles.models import FeatureToggle
 from location.models import Location, LocationTranslation
 from location.signals import find_location_translations
 from location.tasks import fetch_and_create_location_translations
@@ -49,6 +51,22 @@ MOCK_NOMINATIM_NOT_FOUND_RESPONSE = []
 class LocationTaskTest(TestCase):
     def setUp(self):
         post_save.disconnect(find_location_translations, sender=Location)
+        # The name format follows the LOCATIONIQ_REAL_AUTOCOMPLETE toggle
+        # ("Erlangen, Germany" off, "Erlangen, Bavaria, Germany" on). Set it
+        # explicitly: its value is cached and differs between databases (the
+        # migration turns it on for development), so otherwise the result
+        # depends on test order and environment. These tests expect the
+        # legacy format; the new one is covered in test_utility.
+        FeatureToggle.objects.update_or_create(
+            name="LOCATIONIQ_REAL_AUTOCOMPLETE",
+            defaults={
+                "development_is_active": False,
+                "staging_is_active": False,
+                "production_is_active": False,
+            },
+        )
+        cache.clear()
+        self.addCleanup(cache.clear)
 
         # Use or create languages by code to avoid IntegrityError
         self.language_en, _ = Language.objects.get_or_create(language_code="en")
