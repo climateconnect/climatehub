@@ -25,6 +25,11 @@ import Alert from "@mui/material/Alert";
 import { parseOrganization } from "../../../public/lib/organizationOperations";
 import FeedbackContext from "../context/FeedbackContext";
 import ROLE_TYPES from "../../../public/data/role_types";
+import { useFeatureToggles } from "../featureToggle";
+import {
+  getAboutTextToTranslate,
+  ORGANIZATION_ABOUT_RICH_TEXT_TOGGLE,
+} from "../../../public/lib/organizationAbout";
 
 const Headline = styled(Typography)(({ theme }) => ({
   textAlign: "center",
@@ -68,6 +73,8 @@ export default function EditOrganizationRoot({
   const token = cookies.get("auth_token");
   const { locale, locales, user } = useContext(UserContext);
   const router = useRouter();
+  const { isEnabled } = useFeatureToggles();
+  const aboutRichText = isEnabled(ORGANIZATION_ABOUT_RICH_TEXT_TOGGLE, false);
   const STEPS = ["edit_organization", "edit_translations"];
   const [editedOrganization, setEditedOrganization] = useState({ ...organization });
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -102,7 +109,7 @@ export default function EditOrganizationRoot({
   };
 
   const getChanges = (o, oldO) => {
-    const finalProfile = {};
+    const finalProfile: Record<string, any> = {};
     const org = { ...o, ...o.info };
     delete org.info;
     const oldOrg = { ...oldO, ...oldO.info };
@@ -146,7 +153,15 @@ export default function EditOrganizationRoot({
         orgToSave.is_draft = false;
       }
       const oldOrg = await getOrganizationByUrlIfExists(organization.url_slug, token, locale);
-      const payload = await parseForRequest(getChanges(orgToSave, oldOrg));
+      const changes = getChanges(orgToSave, oldOrg);
+      // Send only the About field of the active editor, like createorganization.
+      // oldOrg comes from a locale-translated GET while the form holds the
+      // source-language texts, so the other field can look changed although
+      // nobody touched it; the backend would then let about_html win over an
+      // edited plain about (toggle off) or rebuild about_html from about (on).
+      if (aboutRichText) delete changes.about;
+      else delete changes.about_html;
+      const payload = await parseForRequest(changes);
       if (isTranslationsStep)
         payload.translations = getTranslationsWithoutRedundantKeys(
           getTranslationsFromObject(initialTranslations, "organization"),
@@ -266,11 +281,7 @@ export default function EditOrganizationRoot({
       maxCharacters: 280,
       showCharacterCounter: true,
     },
-    {
-      textKey: "info.about",
-      rows: 9,
-      headlineTextKey: "about",
-    },
+    getAboutTextToTranslate(aboutRichText),
   ];
 
   const getInvolvedText = [

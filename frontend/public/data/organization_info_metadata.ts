@@ -5,6 +5,7 @@ import PlaceIcon from "@mui/icons-material/Place";
 import SchoolIcon from "@mui/icons-material/School";
 import SupervisorAccountIcon from "@mui/icons-material/SupervisorAccount";
 import getTexts from "../texts/texts";
+import { ORGANIZATION_ABOUT_CHARACTER_LIMIT } from "../lib/organizationAbout";
 
 export default function getOrganizationInfoMetadata(locale, organization?, isEditing?) {
   const texts = getTexts({ page: "organization", locale: locale, organization: organization });
@@ -148,6 +149,10 @@ function getAbout(texts) {
     key: "about",
     type: "detailled_description",
     helptext: texts.how_to_describe_organization,
+    // Used instead of `key` when the ORGANIZATION_ABOUT_RICH_TEXT toggle is on
+    rich_text_key: "about_html",
+    rich_text_character_limit: ORGANIZATION_ABOUT_CHARACTER_LIMIT,
+    rich_text_helptext: texts.how_to_describe_organization_rich_text,
   };
 }
 

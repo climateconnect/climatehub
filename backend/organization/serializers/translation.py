@@ -16,6 +16,7 @@ class OrganizationTranslationSerializer(serializers.ModelSerializer):
             "school_translation",
             "organ_translation",
             "about_translation",
+            "about_html_translation",
             "get_involved_translation",
         )
 

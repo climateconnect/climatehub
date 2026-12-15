@@ -7,6 +7,8 @@ import Cookies from "universal-cookie";
 import FeedbackContext from "../context/FeedbackContext";
 import { apiRequest, getLocalePrefix } from "../../../public/lib/apiOperations";
 import DetailledDescription from "./DetailledDescription";
+import { useFeatureToggles } from "../featureToggle";
+import { ORGANIZATION_ABOUT_RICH_TEXT_TOGGLE } from "../../../public/lib/organizationAbout";
 import getTexts from "../../../public/texts/texts";
 import MessageContent from "../communication/MessageContent";
 import SectorsPreview from "../hub/SectorsPreview";
@@ -192,6 +194,7 @@ export default function AccountPage({
   hubUrl,
 }) {
   const { locale, user } = useContext(UserContext);
+  const { isEnabled } = useFeatureToggles();
   const token = new Cookies().get("auth_token");
   const texts = getTexts({ page: "profile", locale: locale });
   const organizationTexts = isOrganization
@@ -445,6 +448,12 @@ export default function AccountPage({
     } else return null;
   };
   const detailedDescription = getDetailedDescription();
+  // Organisation About: show the rich-text HTML (`rich_text_key`) when the toggle is on
+  const detailedDescriptionRichText =
+    !!detailedDescription?.rich_text_key && isEnabled(ORGANIZATION_ABOUT_RICH_TEXT_TOGGLE, false);
+  const detailedDescriptionValue = detailedDescriptionRichText
+    ? account.info[detailedDescription.rich_text_key]
+    : detailedDescription?.value;
   const locationKeys = Object.keys(account.info).filter((key) => {
     const infoElement = getFullInfoElement(infoMetadata, key, account.info[key]);
     return infoElement.type === "location";
@@ -586,11 +595,12 @@ export default function AccountPage({
         cancelText={organizationTexts.no}
       />
       <MarginTopDivider />
-      {detailedDescription?.value && (
+      {detailedDescriptionValue && (
         <Container>
           <StyledDetailledDescription
             title={detailedDescription.name}
-            value={detailedDescription.value}
+            value={detailedDescriptionValue}
+            richText={detailedDescriptionRichText}
           />
         </Container>
       )}

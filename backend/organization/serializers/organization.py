@@ -20,7 +20,9 @@ from organization.serializers.sector import OrganizationSectorMappingSerializer
 from organization.serializers.tags import OrganizationTaggingSerializer
 from organization.serializers.translation import OrganizationTranslationSerializer
 from organization.utility.organization import (
+    get_organization_about_html,
     get_organization_about_section,
+    get_organization_translation_row,
     get_organization_get_involved,
     get_organization_name,
     get_organization_short_description,
@@ -68,6 +70,7 @@ class OrganizationSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
     short_description = serializers.SerializerMethodField()
     about = serializers.SerializerMethodField()
+    about_html = serializers.SerializerMethodField()
     language = serializers.SerializerMethodField()
     creator = serializers.SerializerMethodField()
     number_of_followers = serializers.SerializerMethodField()
@@ -94,6 +97,7 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "website",
             "language",
             "about",
+            "about_html",
             "organization_size",
             "hubs",
             "creator",
@@ -148,8 +152,24 @@ class OrganizationSerializer(serializers.ModelSerializer):
         if obj.language:
             return obj.language.language_code
 
+    def _about_translation_row(self, obj):
+        """The translation row get_about and get_about_html share, fetched once
+        per organisation (one query instead of four)."""
+        cache = self.__dict__.setdefault("_about_translation_rows", {})
+        key = (obj.pk, get_language())
+        if key not in cache:
+            cache[key] = get_organization_translation_row(obj, get_language())
+        return cache[key]
+
     def get_about(self, obj):
-        return get_organization_about_section(obj, get_language())
+        return get_organization_about_section(
+            obj, get_language(), self._about_translation_row(obj)
+        )
+
+    def get_about_html(self, obj):
+        return get_organization_about_html(
+            obj, get_language(), self._about_translation_row(obj)
+        )
 
     def get_get_involved(self, obj):
         return get_organization_get_involved(obj, get_language())
@@ -191,6 +211,7 @@ class EditOrganizationSerializer(OrganizationSerializer):
     translations = serializers.SerializerMethodField()
     short_description = serializers.SerializerMethodField()
     about = serializers.SerializerMethodField()
+    about_html = serializers.SerializerMethodField()
     organ = serializers.SerializerMethodField()
     school = serializers.SerializerMethodField()
     name = serializers.SerializerMethodField()
@@ -215,6 +236,9 @@ class EditOrganizationSerializer(OrganizationSerializer):
 
     def get_about(self, obj):
         return obj.about
+
+    def get_about_html(self, obj):
+        return obj.about_html
 
     def get_get_involved(self, obj):
         return obj.get_involved

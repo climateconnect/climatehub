@@ -3,6 +3,11 @@ from typing import Dict
 from django.utils.translation import gettext as _
 
 from climateconnect_api.models.language import Language
+from climateconnect_api.utility.html import (
+    PROJECT_DESCRIPTION_ALLOWED_ATTRIBUTES,
+    PROJECT_DESCRIPTION_ALLOWED_TAGS,
+    sanitize_html,
+)
 from organization.models import (
     Organization,
     ProjectParents,
@@ -78,21 +83,42 @@ def get_organization_get_involved(
     return organization.get_involved
 
 
-def get_organization_about_section(
-    organization: Organization, language_code: str
-) -> str:
+def get_organization_translation_row(organization: Organization, language_code: str):
+    """The translation row for *language_code*, or None when the language is
+    the organisation's own or no row exists. One query."""
     if (
-        organization.language
-        and language_code != organization.language.language_code
-        and organization.translation_org.filter(
-            language__language_code=language_code
-        ).exists()
+        not organization.language
+        or language_code == organization.language.language_code
     ):
-        return organization.translation_org.get(
-            language__language_code=language_code
-        ).about_translation
+        return None
+    return organization.translation_org.filter(
+        language__language_code=language_code
+    ).first()
 
+
+def get_organization_about_section(
+    organization: Organization, language_code: str, translation_row=None
+) -> str:
+    row = translation_row or get_organization_translation_row(
+        organization, language_code
+    )
+    if row is not None:
+        return row.about_translation
     return organization.about
+
+
+def get_organization_about_html(
+    organization: Organization, language_code: str, translation_row=None
+) -> str:
+    """The rich-text About in *language_code*, with the same fallback as
+    :func:`get_organization_about_section`: an existing translation row is
+    returned as-is."""
+    row = translation_row or get_organization_translation_row(
+        organization, language_code
+    )
+    if row is not None:
+        return row.about_html_translation
+    return organization.about_html
 
 
 def get_organizationtag_name(tag: OrganizationTags, language_code: str) -> str:
@@ -120,6 +146,14 @@ def create_organization_translation(
         org_translation.short_description_translation = texts["short_description"]
     if "about" in texts:
         org_translation.about_translation = texts["about"]
+    if "about_html" in texts:
+        # Hand-written values were already checked and their images resolved by
+        # the caller; DeepL output is sanitised here too.
+        org_translation.about_html_translation = sanitize_html(
+            texts["about_html"],
+            allowed_tags=PROJECT_DESCRIPTION_ALLOWED_TAGS,
+            allowed_attributes=PROJECT_DESCRIPTION_ALLOWED_ATTRIBUTES,
+        )
     if "get_involved" in texts:
         org_translation.get_involved_translation = texts["get_involved"]
 
