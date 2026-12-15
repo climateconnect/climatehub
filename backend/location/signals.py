@@ -18,12 +18,21 @@ def find_location_translations(sender, instance, created, **kwargs):
     or save() was called successfully."""
 
     if created:
-        try:
-            fetch_and_create_location_translations.delay(instance.pk)
-        except Exception as e:
-            logger.warning(
-                f"Could not queue translation task for location {instance.pk}: {e}"
-            )
+        # Queued once the new row is committed: get_location() stores the
+        # creator's translation in the same transaction, and the task must see
+        # it (it only fetches the languages that are still missing). Outside a
+        # transaction this runs right away.
+        location_id = instance.pk
+        transaction.on_commit(lambda: _queue_location_translations(location_id))
+
+
+def _queue_location_translations(location_id):
+    try:
+        fetch_and_create_location_translations.delay(location_id)
+    except Exception as e:
+        logger.warning(
+            f"Could not queue translation task for location {location_id}: {e}"
+        )
 
 
 # --- Cached hub viewbox (location.hub_area.get_hub_viewbox) -----------------

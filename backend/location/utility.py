@@ -3,6 +3,7 @@ import logging
 
 import requests
 from django.conf import settings
+from django.db import IntegrityError, transaction
 from django.contrib.gis.geos import (
     GEOSGeometry,
     LinearRing,
@@ -13,7 +14,7 @@ from django.contrib.gis.geos import (
 from django.contrib.gis.measure import D
 from rest_framework.exceptions import ValidationError
 
-from location.models import Location
+from location.models import Location, LocationTranslation
 
 logger = logging.getLogger("django")
 
@@ -105,8 +106,10 @@ def format_exact_location_name(
 
 def get_translated_exact_location_name(location, language_code: str) -> str:
     """
-    Return the exact-location display name for a project location, using
-    translated city/country when a matching ``LocationTranslation`` exists.
+    Return the exact-location display name for a project location: the
+    translation's venue_name_translation when there is one (the venue's own
+    name translated where OSM has it, "Cologne Cathedral, …"), otherwise built
+    from place_name/exact_address and the translated city/country.
 
     Expects ``location.translate_location`` to be pre-fetched.
     Falls back to the untranslated Location fields when no translation is found.
@@ -122,6 +125,8 @@ def get_translated_exact_location_name(location, language_code: str) -> str:
         primary_tag = language_code.split("-")[0].lower()
         for translation in location.translate_location.all():
             if translation.language.language_code.lower() == primary_tag:
+                if translation.venue_name_translation:
+                    return translation.venue_name_translation
                 city = translation.city_translation or city
                 state = translation.state_translation or state
                 country = translation.country_translation or country
@@ -139,7 +144,25 @@ def get_translated_exact_location_name(location, language_code: str) -> str:
 
 def get_translated_location_name(location, language_code: str) -> str:
     """
-    Return the translated name for a location in the given language_code.
+    The name of a location as every page shows it, in the given language:
+    for a venue (place_name/exact_address set) the venue name, exactly as
+    the user saw it in the search field before saving ("Kölner Dom,
+    Domkloster 4, Köln, Deutschland" / "Cologne Cathedral, …, Cologne,
+    Germany", see get_translated_exact_location_name); for an area its
+    translated name (get_translated_area_name).
+
+    Expects ``location.translate_location`` to be pre-fetched.
+    """
+    if location.place_name or location.exact_address:
+        return get_translated_exact_location_name(location, language_code)
+    return get_translated_area_name(location, language_code)
+
+
+def get_translated_area_name(location, language_code: str) -> str:
+    """
+    Return the translated name_translation for a location in the given
+    language_code. For a venue this is the surrounding area ("Mitte, Kassel,
+    …"); pages show get_translated_location_name instead.
 
     Falls back to ``location.name`` when no translation exists for the
     requested language. That name is in the language the location was first
@@ -309,7 +332,27 @@ def _get_newest_location_by_place_id(place_id):
     return Location.objects.filter(place_id=place_id).order_by("-id").first()
 
 
-def get_location(location_object):
+def get_location(location_object, language_code=None):
+    """
+    The Location for what the user picked: an existing row (same OSM object),
+    or a new one.
+
+    With `language_code` (the page language of a create/edit page), the
+    picked name is also stored as the location's translation in that
+    language, if it has none yet (save_creator_location_translation). Both
+    happen in one transaction: the translation task, queued when a new
+    Location is committed (location.signals), then only fetches the other
+    languages.
+    """
+    if not language_code:
+        return _get_or_create_location(location_object)
+    with transaction.atomic():
+        location = _get_or_create_location(location_object)
+        save_creator_location_translation(location, location_object, language_code)
+    return location
+
+
+def _get_or_create_location(location_object):
     if location_object.get("type") == "global":
         return get_global_location()
 
@@ -586,6 +629,117 @@ def translation_fields_from_nominatim(nominatim_result, autocomplete_naming=None
     }
 
 
+def is_concrete_place(location):
+    """A venue (café, station, street): place_name or exact_address is set."""
+    return bool(location.place_name or location.exact_address)
+
+
+def translation_fields_for_location(
+    location, nominatim_result, autocomplete_naming=None
+):
+    """
+    The LocationTranslation fields for this location in one language
+    (translation_fields_from_nominatim), plus, for a venue,
+    venue_name_translation: the full venue name in that language, built like
+    the project page builds it, "Cologne Cathedral, Domkloster 4, Cologne,
+    Germany". name_translation stays the surrounding area, as it always was.
+    For an area venue_name_translation is None.
+
+    Pass a /lookup result requested with namedetails=1 to get the venue's own
+    name translated (see localized_venue_name).
+    """
+    fields = translation_fields_from_nominatim(
+        nominatim_result, autocomplete_naming=autocomplete_naming
+    )
+    fields["venue_name_translation"] = None
+    if is_concrete_place(location):
+        address = nominatim_result.get("address", {})
+        fields["venue_name_translation"] = format_exact_location_name(
+            place_name=localized_venue_name(location, nominatim_result),
+            exact_address=location.exact_address or "",
+            city=fields["city_translation"] or location.city or "",
+            state=fields["state_translation"] or location.state or "",
+            country=fields["country_translation"] or location.country or "",
+            country_code=address.get("country_code", ""),
+        )
+    return fields
+
+
+def localized_venue_name(location, nominatim_result):
+    """
+    The venue's own name in the language of this /lookup result, where OSM
+    has one ("Kölner Dom" -> "Cologne Cathedral"), else location.place_name.
+
+    Only if the stored place_name is one of the object's OSM names (name,
+    name:de, name:en, ...): otherwise it wasn't taken from OSM and is kept.
+    Needs a result requested with namedetails=1.
+    """
+    place_name = location.place_name or ""
+    localized = (nominatim_result.get("name") or "").strip()
+    osm_names = {
+        str(value).strip()
+        for value in (nominatim_result.get("namedetails") or {}).values()
+        if value
+    }
+    if place_name and localized and place_name.strip() in osm_names:
+        return localized
+    return place_name
+
+
+def save_creator_location_translation(location, location_object, language_code):
+    """
+    Store the location the user just picked as its translation in the page
+    language, so the user sees exactly what they picked straight away, on
+    every page including the edit pages, without waiting for the translation
+    task. Never overwrites an existing translation: an existing location
+    keeps the names it has, only a missing language is added.
+
+    The name is the one the frontend built and showed in the search field.
+    For a venue that's the venue name ("Kassel Hauptbahnhof,
+    Franz-Ulrich-Straße, Kassel, Deutschland"), stored as
+    venue_name_translation; its name_translation (the surrounding area, which
+    the frontend doesn't know) is left empty and filled by the translation
+    task. City, state and country are in the page language too, unlike
+    Location.country, which is stored in English.
+    """
+    from climateconnect_api.models.language import Language
+
+    if location is None or not isinstance(location_object, dict):
+        return None
+    if location_object.get("type") == "global" or location.osm_class == "global":
+        return None
+    name = (location_object.get("name") or "").strip()
+    primary_tag = (language_code or "").split("-")[0].lower()
+    if not name or not primary_tag:
+        return None
+    language = Language.objects.filter(language_code=primary_tag).first()
+    if language is None:
+        return None
+    if LocationTranslation.objects.filter(
+        location=location, language=language
+    ).exists():
+        return None
+    try:
+        with transaction.atomic():
+            is_venue = bool(
+                location_object.get("place_name")
+                or location_object.get("exact_address")
+                or is_concrete_place(location)
+            )
+            return LocationTranslation.objects.create(
+                location=location,
+                language=language,
+                name_translation=None if is_venue else name,
+                venue_name_translation=name if is_venue else None,
+                city_translation=location_object.get("city") or None,
+                state_translation=location_object.get("state") or None,
+                country_translation=location_object.get("country") or None,
+            )
+    except IntegrityError:
+        # Created concurrently (another request): keep that one.
+        return None
+
+
 def format_location_name(location, autocomplete_naming=None):
     """
     Name, city, state and country for a Nominatim result.
@@ -788,6 +942,57 @@ def _autocomplete_naming_enabled():
     return locationiq_real_autocomplete_enabled()
 
 
+def _location_with_outline(location):
+    """
+    For filtering by an area (an OSM relation: city, region, country), make
+    sure its outline is used, not just its centre point.
+
+    A relation's row can lack its outline: saved while the polygon lookup
+    failed (it then degrades to a point, see resolve_location_geometry), or a
+    second row for the same OSM object under another class (the old /search
+    stored "boundary", the autocomplete "place"). Filtering by a point means
+    "contains exactly this point", which finds almost nothing.
+
+    So: prefer the newest row of the same OSM object (any class) that has an
+    outline; if there's none, fetch the outline once from Nominatim and store
+    it on this row. If that fails too, the row is returned as it is.
+    """
+    if (
+        location is None
+        or _osm_type_char(location.osm_type) != "R"
+        or location.multi_polygon is not None
+    ):
+        return location
+    with_outline = (
+        Location.objects.filter(
+            osm_id=location.osm_id,
+            osm_type=location.osm_type,
+            multi_polygon__isnull=False,
+        )
+        .order_by("-id")
+        .first()
+    )
+    if with_outline is not None:
+        return with_outline
+    geojson = _fetch_geometry_from_provider(location.osm_id, location.osm_type)
+    if not geojson or geojson.get("type") not in ("Polygon", "MultiPolygon"):
+        return location
+    try:
+        location.multi_polygon = get_multipolygon_from_geojson(geojson)
+    except Exception as exc:  # malformed geometry: keep filtering by the point
+        logger.warning(
+            "Could not store the outline of osm_id=%s for filtering: %s",
+            location.osm_id,
+            exc,
+        )
+        location.multi_polygon = None
+        return location
+    # save() (not update()) so hubs using this location refresh their area.
+    location.save(update_fields=["multi_polygon"])
+    logger.info("Stored the missing outline of osm_id=%s", location.osm_id)
+    return location
+
+
 def get_location_with_range(query_params):
     filter_place_id = query_params.get("place_id")
     filter_osm_type = query_params.get("osm_type")
@@ -901,6 +1106,7 @@ def get_location_with_range(query_params):
             else location.centre_point
         )
     else:
+        location = _location_with_outline(location)
         # For place_id-only requests normalized_osm_type may be None;
         # fall back to the resolved location's own osm_type.
         effective_osm_type = normalized_osm_type or location.osm_type

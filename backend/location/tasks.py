@@ -14,7 +14,7 @@ from climateconnect_api.models.language import Language
 from location.cache import store_result
 from location.providers import MODE_SEARCH, fetch_results
 from location.queue import LOCATIONIQ_PENDING_JOBS_KEY, get_redis_conn
-from location.utility import translation_fields_from_nominatim
+from location.utility import translation_fields_for_location
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +102,19 @@ def fetch_and_create_location_translations(self, loc_id):
         )
         return
 
-    languages = Language.objects.all()
+    # The creator's language is usually there already (get_location() stores
+    # what they picked). A language is fetched only if it's missing, or if
+    # its row lacks the area name (a venue: the frontend only knows the venue
+    # text). Existing values are never overwritten, only empty ones filled.
+    existing_by_language = {
+        t.language_id: t for t in LocationTranslation.objects.filter(location=instance)
+    }
+    languages = [
+        language
+        for language in Language.objects.all()
+        if language.id not in existing_by_language
+        or not existing_by_language[language.id].name_translation
+    ]
     for language in languages:
         locale = language.language_code
         params = {
@@ -110,12 +122,12 @@ def fetch_and_create_location_translations(self, loc_id):
             "format": "json",
             "extratags": 1,
             "addressdetails": 1,
+            # The venue's own names per language (localized_venue_name).
+            "namedetails": 1,
             "accept-language": locale,
         }
 
         headers = {"User-Agent": settings.CUSTOM_USER_AGENT}
-
-        translation_data = {}
 
         try:
             response = requests.get(
@@ -133,8 +145,7 @@ def fetch_and_create_location_translations(self, loc_id):
                 )
                 continue
 
-            nominatim_result = data[0]
-            translation_data = translation_fields_from_nominatim(nominatim_result)
+            translation_data = translation_fields_for_location(instance, data[0])
 
         except requests.exceptions.RequestException as e:
             logger.error(
@@ -146,15 +157,15 @@ def fetch_and_create_location_translations(self, loc_id):
             translation_data["name_translation"] or instance.name
         )
 
+        existing = existing_by_language.get(language.id)
+        if existing is not None:
+            _fill_empty_translation_fields(existing, translation_data, locale)
+            continue
+
         try:
             with transaction.atomic():
                 LocationTranslation.objects.create(
-                    location=instance,
-                    language_id=language.id,
-                    name_translation=translation_data["name_translation"],
-                    city_translation=translation_data["city_translation"],
-                    state_translation=translation_data["state_translation"],
-                    country_translation=translation_data["country_translation"],
+                    location=instance, language_id=language.id, **translation_data
                 )
                 logger.info(f"Translation created for {instance.pk} in {locale}.")
         except IntegrityError as e:
@@ -167,6 +178,23 @@ def fetch_and_create_location_translations(self, loc_id):
                 f"unknown error while saving translation for {instance.pk}/{language.id}: {e}"
             )
             continue
+
+
+def _fill_empty_translation_fields(translation, translation_data, locale):
+    """Fill the empty fields of an existing translation; keep the rest."""
+    changed = [
+        field
+        for field, value in translation_data.items()
+        if value and not getattr(translation, field)
+    ]
+    for field in changed:
+        setattr(translation, field, translation_data[field])
+    if changed:
+        translation.save(update_fields=changed)
+        logger.info(
+            f"Translation of {translation.location_id} in {locale} completed: "
+            f"{', '.join(changed)}."
+        )
 
 
 def _get_period_keys_for_dt(dt):

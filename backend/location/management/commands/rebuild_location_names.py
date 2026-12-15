@@ -4,14 +4,16 @@ Rebuild every location's names with the naming rules of the real autocomplete
 
 New locations already get these names; this brings the existing ones in line:
 
-- LocationTranslation (name, city, state, country per language): what detail
-  pages, cards, lists, profiles and emails show. Rebuilt from a fresh Nominatim
-  /lookup per language, exactly as the translation task builds them for a new
-  location (location.utility.translation_fields_from_nominatim). Missing
-  translations are created.
-- Location.name: the name in the language the location was first saved in
-  (the creator's), shown on the edit pages and as the fallback until the
-  translations exist. Rebuilt in the *same* language by default
+- LocationTranslation (name, city, state, country per language): what every
+  page shows, the edit pages included. Rebuilt from a fresh Nominatim /lookup
+  per language, exactly as the translation task builds them for a new
+  location (location.utility.translation_fields_for_location). Missing
+  translations are created. For a venue, venue_name_translation gets the full
+  venue name in that language, with the venue's own name translated where
+  OSM has one ("Cologne Cathedral, Domkloster 4, Cologne, Germany"); its
+  name_translation is left as it is (only filled if empty).
+- Location.name: the fallback where a translation is missing, in the
+  language the location was first saved in (the creator's). Rebuilt in the *same* language by default
   (--name-language auto): the language is detected per row from the old name's
   last part, the country ("…, Deutschland" -> de, "…, Germany" -> en; for the
   UK the state, e.g. "…, Scotland"). If it can't be told apart, the name is
@@ -48,7 +50,8 @@ from location.models import Location, LocationTranslation
 from location.providers import locationiq_real_autocomplete_enabled
 from location.utility import (
     MAP_STATE_AS_COUNTRY_CODES,
-    translation_fields_from_nominatim,
+    is_concrete_place,
+    translation_fields_for_location,
 )
 
 # Nominatim /lookup accepts at most 50 osm_ids per request.
@@ -58,6 +61,7 @@ TRANSLATION_FIELDS = (
     "city_translation",
     "state_translation",
     "country_translation",
+    "venue_name_translation",
 )
 AUTO_LANGUAGE = "auto"
 
@@ -70,10 +74,6 @@ NO_NAME = "no name in that language"
 def osm_key(osm_type, osm_id):
     """ "R904763" — the /lookup id, and how results are matched to rows."""
     return f"{str(osm_type)[0].upper()}{osm_id}"
-
-
-def is_concrete_place(location):
-    return bool(location.place_name or location.exact_address)
 
 
 def last_name_part(nominatim_result):
@@ -216,6 +216,8 @@ class Command(BaseCommand):
             "format": "json",
             "extratags": 1,
             "addressdetails": 1,
+            # The venue's own names per language (localized_venue_name).
+            "namedetails": 1,
             "accept-language": language_code,
         }
         headers = {"User-Agent": settings.CUSTOM_USER_AGENT}
@@ -267,14 +269,22 @@ class Command(BaseCommand):
                 result = results[language.language_code].get(key)
                 if result is None:
                     continue
-                new = translation_fields_from_nominatim(
-                    result, autocomplete_naming=True
+                new = translation_fields_for_location(
+                    location, result, autocomplete_naming=True
                 )
                 if not new["name_translation"]:
                     continue
                 new_names[language.language_code] = new["name_translation"]
                 last_parts[language.language_code] = last_name_part(result)
                 existing = existing_by_language.get(language.id)
+                if (
+                    is_concrete_place(location)
+                    and existing is not None
+                    and existing.name_translation
+                ):
+                    # A venue's name_translation is left as it is; only its
+                    # venue_name_translation (and an empty name) is rebuilt.
+                    new["name_translation"] = existing.name_translation
                 if existing is None or any(
                     (getattr(existing, field) or "") != (new[field] or "")
                     for field in TRANSLATION_FIELDS

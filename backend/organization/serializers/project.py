@@ -12,7 +12,6 @@ from climateconnect_api.serializers.role import RoleSerializer
 from climateconnect_api.serializers.user import UserProfileStubSerializer
 from location.utility import (
     get_language_code_from_context,
-    get_translated_exact_location_name,
     get_translated_location_name,
 )
 from organization.models import (
@@ -65,10 +64,11 @@ class _LocationNameMixin:
     """
 
     def _get_location_name(self, loc):
-        lang = get_language_code_from_context(self.context)
-        if loc.place_name or loc.exact_address:
-            return get_translated_exact_location_name(loc, lang)
-        return get_translated_location_name(loc, lang)
+        # Venue-aware: a venue shows its venue name, an area its translated
+        # name (get_translated_location_name).
+        return get_translated_location_name(
+            loc, get_language_code_from_context(self.context)
+        )
 
 
 class ProjectSerializer(_LocationNameMixin, serializers.ModelSerializer):
@@ -302,9 +302,12 @@ class EditProjectSerializer(ProjectSerializer):
     related_hubs = serializers.SerializerMethodField()
 
     def get_loc(self, obj):
+        # The name in the page language, built exactly like the project page
+        # (venue format for a café or station); Location.name only if there's
+        # no translation (yet).
         if obj.loc is None:
             return None
-        return obj.loc.name
+        return self._get_location_name(obj.loc)
 
     def get_translations(self, obj):
         translations = ProjectTranslation.objects.filter(project=obj)

@@ -187,9 +187,13 @@ class EditUserProfileSerializer(UserProfileSerializer):
     biography = serializers.SerializerMethodField()
 
     def get_location(self, obj):
+        # The name in the page language from the translation table, like the
+        # profile page; Location.name only if there's no translation (yet).
         if obj.location is None:
             return None
-        return obj.location.name
+        return get_translated_location_name(
+            obj.location, get_language_code_from_context(self.context)
+        )
 
     def get_translations(self, obj):
         translations = UserProfileTranslation.objects.filter(user_profile=obj)

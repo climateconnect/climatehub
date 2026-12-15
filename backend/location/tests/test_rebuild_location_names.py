@@ -389,6 +389,41 @@ class TestRebuildLocationNames(TestCase):
         self.assertEqual(
             self._translation(self.cafe, self.de).city_translation, "Germersheim"
         )
+        # The full venue name in each language goes into its own column.
+        self.assertEqual(
+            self._translation(self.cafe, self.de).venue_name_translation,
+            "Café X, Hauptstraße, Germersheim, Deutschland",
+        )
+        self.assertEqual(
+            self._translation(self.cafe, self.en).venue_name_translation,
+            "Café X, Hauptstraße, Germersheim, Germany",
+        )
+
+    def test_venue_name_translation_is_left_as_it_is(self):
+        LocationTranslation.objects.create(
+            location=self.cafe,
+            language=self.de,
+            name_translation="Altstadt, Germersheim, Deutschland",
+        )
+        self._run("--apply")
+        translation = self._translation(self.cafe, self.de)
+        self.assertEqual(
+            translation.name_translation, "Altstadt, Germersheim, Deutschland"
+        )
+        self.assertEqual(
+            translation.venue_name_translation,
+            "Café X, Hauptstraße, Germersheim, Deutschland",
+        )
+
+    def test_areas_get_no_venue_name(self):
+        self._run("--apply")
+        self.assertIsNone(
+            self._translation(self.germersheim, self.de).venue_name_translation
+        )
+
+    def test_lookups_ask_for_the_osm_names(self):
+        self._run()
+        self.assertTrue(all(call["namedetails"] == 1 for call in self.nominatim.calls))
 
     def test_skips_global_and_leaves_unknown_objects_untouched(self):
         output = self._run("--apply")

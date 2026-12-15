@@ -168,12 +168,12 @@ class LocationTaskTest(TestCase):
             self.assertEqual(LocationTranslation.objects.count(), 0)
 
     @patch("requests.get")
-    @patch("location.tasks.logger")
     def test_fetch_and_create_location_translations_existing_translation(
-        self, mock_logger, mock_get
+        self, mock_get
     ):
         """
-        tests if existing translations are handled gracefully (with IntegrityError)
+        A language that already has a translation (usually the creator's,
+        stored by get_location) is neither fetched nor overwritten.
         """
 
         LocationTranslation.objects.create(
@@ -184,20 +184,184 @@ class LocationTaskTest(TestCase):
             country_translation="existing",
         )
 
-        mock_get.return_value.json.side_effect = [
-            NOMINATIM_RESPONSE_DATA_EN,  # should pass
-            NOMINATIM_RESPONSE_DATA_DE,  # should fail
-        ]
+        mock_get.return_value.json.side_effect = [NOMINATIM_RESPONSE_DATA_EN]
 
         fetch_and_create_location_translations(self.loc_id)
 
         self.assertEqual(LocationTranslation.objects.count(), 2)
-        self.assertTrue(
-            any(
-                "already exists" in call[0][0]
-                for call in mock_logger.debug.call_args_list
-            )
+        self.assertEqual(mock_get.call_count, 1)
+        self.assertEqual(mock_get.call_args.kwargs["params"]["accept-language"], "en")
+        existing = LocationTranslation.objects.get(language=self.language_de)
+        self.assertEqual(existing.name_translation, "existing")
+
+    @patch("requests.get")
+    def test_venue_translations_are_named_after_the_venue(self, mock_get):
+        Location.objects.filter(pk=self.loc_id).update(
+            place_name="Kassel Hauptbahnhof",
+            exact_address="Franz-Ulrich-Straße",
+            city="Kassel",
+            country="Germany",
         )
+        mock_get.return_value.json.side_effect = [
+            [
+                {
+                    "address": {
+                        "suburb": "Mitte",
+                        "city": "Kassel",
+                        "state": "Hesse",
+                        "country": "Germany",
+                        "country_code": "de",
+                    }
+                }
+            ],
+            [
+                {
+                    "address": {
+                        "suburb": "Mitte",
+                        "city": "Kassel",
+                        "state": "Hessen",
+                        "country": "Deutschland",
+                        "country_code": "de",
+                    }
+                }
+            ],
+        ]
+
+        fetch_and_create_location_translations(self.loc_id)
+
+        translations = {
+            t.language.language_code: t
+            for t in LocationTranslation.objects.select_related("language")
+        }
+        self.assertEqual(
+            translations["en"].venue_name_translation,
+            "Kassel Hauptbahnhof, Franz-Ulrich-Straße, Kassel, Germany",
+        )
+        self.assertEqual(
+            translations["de"].venue_name_translation,
+            "Kassel Hauptbahnhof, Franz-Ulrich-Straße, Kassel, Deutschland",
+        )
+        # name_translation stays the surrounding area, as always.
+        self.assertEqual(translations["en"].name_translation, "Mitte, Kassel, Germany")
+        self.assertEqual(mock_get.call_args.kwargs["params"]["namedetails"], 1)
+
+    @patch("requests.get")
+    def test_venue_name_is_translated_where_osm_has_one(self, mock_get):
+        Location.objects.filter(pk=self.loc_id).update(
+            place_name="Kölner Dom", exact_address="Domkloster 4", city="Köln"
+        )
+        namedetails = {"name": "Kölner Dom", "name:en": "Cologne Cathedral"}
+        mock_get.return_value.json.side_effect = [
+            [
+                {
+                    "name": "Cologne Cathedral",
+                    "namedetails": namedetails,
+                    "address": {
+                        "city": "Cologne",
+                        "country": "Germany",
+                        "country_code": "de",
+                    },
+                }
+            ],
+            [
+                {
+                    "name": "Kölner Dom",
+                    "namedetails": namedetails,
+                    "address": {
+                        "city": "Köln",
+                        "country": "Deutschland",
+                        "country_code": "de",
+                    },
+                }
+            ],
+        ]
+
+        fetch_and_create_location_translations(self.loc_id)
+
+        venue_names = {
+            t.language.language_code: t.venue_name_translation
+            for t in LocationTranslation.objects.select_related("language")
+        }
+        self.assertEqual(
+            venue_names["en"], "Cologne Cathedral, Domkloster 4, Cologne, Germany"
+        )
+        self.assertEqual(
+            venue_names["de"], "Kölner Dom, Domkloster 4, Köln, Deutschland"
+        )
+
+    @patch("requests.get")
+    def test_venue_name_not_from_osm_is_kept(self, mock_get):
+        Location.objects.filter(pk=self.loc_id).update(
+            place_name="Unser Klimacafé", exact_address="Domkloster 4", city="Köln"
+        )
+        mock_get.return_value.json.side_effect = [
+            [
+                {
+                    "name": "Cologne Cathedral",
+                    "namedetails": {
+                        "name": "Kölner Dom",
+                        "name:en": "Cologne Cathedral",
+                    },
+                    "address": {"city": "Cologne", "country": "Germany"},
+                }
+            ],
+            [
+                {
+                    "name": "Kölner Dom",
+                    "namedetails": {
+                        "name": "Kölner Dom",
+                        "name:en": "Cologne Cathedral",
+                    },
+                    "address": {"city": "Köln", "country": "Deutschland"},
+                }
+            ],
+        ]
+
+        fetch_and_create_location_translations(self.loc_id)
+
+        en = LocationTranslation.objects.get(language=self.language_en)
+        self.assertEqual(
+            en.venue_name_translation, "Unser Klimacafé, Domkloster 4, Cologne, Germany"
+        )
+
+    @patch("requests.get")
+    def test_creators_venue_row_is_completed_not_overwritten(self, mock_get):
+        Location.objects.filter(pk=self.loc_id).update(
+            place_name="Kassel Hauptbahnhof", exact_address="Franz-Ulrich-Straße"
+        )
+        # What get_location() stored for a German creator.
+        LocationTranslation.objects.create(
+            location=self.location,
+            language=self.language_de,
+            venue_name_translation="Kassel Hauptbahnhof, Franz-Ulrich-Straße, Kassel, Deutschland",
+            city_translation="Kassel",
+            country_translation="Deutschland",
+        )
+        mock_get.return_value.json.side_effect = [
+            [{"address": {"suburb": "Mitte", "city": "Kassel", "country": "Germany"}}],
+            [
+                {
+                    "address": {
+                        "suburb": "Mitte",
+                        "city": "Kassel",
+                        "state": "Hessen",
+                        "country": "Deutschland",
+                    }
+                }
+            ],
+        ]
+
+        fetch_and_create_location_translations(self.loc_id)
+
+        de = LocationTranslation.objects.get(language=self.language_de)
+        # The empty area name is filled (its format follows the toggle).
+        self.assertTrue(de.name_translation.startswith("Mitte, Kassel"))
+        self.assertEqual(de.state_translation, "Hessen")
+        self.assertEqual(
+            de.venue_name_translation,
+            "Kassel Hauptbahnhof, Franz-Ulrich-Straße, Kassel, Deutschland",
+        )
+        self.assertEqual(LocationTranslation.objects.count(), 2)
 
     @patch("requests.get")
     def test_fetch_and_create_location_translations_localname_missing(self, mock_get):

@@ -182,7 +182,9 @@ def apply_location_filter(queryset, location_data, *, annotate_distance=False):
     return queryset
 
 
-def create_new_project(data: Dict, source_language: Language) -> Project:
+def create_new_project(
+    data: Dict, source_language: Language, location_language_code: str = None
+) -> Project:
     project_kwargs = {
         "name": data["name"],
     }
@@ -202,7 +204,9 @@ def create_new_project(data: Dict, source_language: Language) -> Project:
     if "start_date" in data:
         project.start_date = data["start_date"]
     if "loc" in data:
-        location = get_location(data["loc"])
+        # The page language: the picked location is stored as its
+        # translation in that language (see get_location).
+        location = get_location(data["loc"], language_code=location_language_code)
         project.loc = location
     if "country" in data:
         project.country = data["country"]
