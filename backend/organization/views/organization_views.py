@@ -29,6 +29,20 @@ from climateconnect_api.models.language import Language
 from climateconnect_api.pagination import MembersPagination
 from climateconnect_api.utility.common import create_unique_slug
 from climateconnect_api.utility.content_shares import save_content_shared
+from climateconnect_api.models import RichTextImageUsage
+from climateconnect_api.utility.rich_text import (
+    ORGANIZATION_ABOUT_LIMIT,
+    check_rich_text_length,
+    is_empty_rich_text,
+)
+from climateconnect_api.utility.rich_text_image_html import (
+    RichTextImageHtmlError,
+    resolve_rich_text_images,
+    sync_organization_about_usages,
+)
+from organization.utility.legacy_description_to_tiptap import (
+    legacy_description_to_tiptap_html_v2,
+)
 from climateconnect_api.utility.translation import (
     edit_translations,
     get_translations,
@@ -332,6 +346,72 @@ class ListOrganizationsAPIView(ListAPIView):
         return self.list(request, *args, **kwargs)
 
 
+def _about_html_from_input(raw, request, organization):
+    """Check, sanitise and resolve the images of one About HTML value.
+
+    Returns ``(html, error_message)``. An empty editor is stored as "".
+    """
+    error = check_rich_text_length(raw, ORGANIZATION_ABOUT_LIMIT)
+    if error:
+        return None, error
+    try:
+        html = resolve_rich_text_images(
+            raw,
+            request.user,
+            request,
+            organization=organization,
+            field=RichTextImageUsage.ORGANIZATION_ABOUT,
+        )
+    except RichTextImageHtmlError as exc:
+        return None, exc.message
+    return ("" if is_empty_rich_text(html) else html), None
+
+
+def _prepare_about_html(request, organization):
+    """Prepare ``about_html`` in request.data and its translations, in place.
+
+    Runs before anything is written, so a rejected About leaves nothing
+    half-saved. *organization* is None on create (only the user's own images
+    may then be used). Returns an error message or None.
+
+    Rollout compat (spec 20261215_0712, Q3): the old form sends plain
+    ``about`` without ``about_html``; it is converted with the v2 converter so
+    both columns stay in sync. The About limit is not applied to that path.
+    """
+    data = request.data
+    if "about_html" in data:
+        if data["about_html"] is None:
+            data["about_html"] = ""
+        html, error = _about_html_from_input(data["about_html"], request, organization)
+        if error:
+            return error
+        data["about_html"] = html
+    elif "about" in data:
+        data["about_html"] = legacy_description_to_tiptap_html_v2(data["about"])
+
+    translations = data.get("translations")
+    if not isinstance(translations, dict):
+        return None
+    for texts in translations.values():
+        if not isinstance(texts, dict):
+            continue
+        if "about_html" in texts:
+            if not texts["about_html"]:
+                texts["about_html"] = ""
+                continue
+            html, error = _about_html_from_input(
+                texts["about_html"], request, organization
+            )
+            if error:
+                return error
+            texts["about_html"] = html
+        elif "about" in texts:
+            texts["about_html"] = legacy_description_to_tiptap_html_v2(
+                texts["about"] or ""
+            )
+    return None
+
+
 class CreateOrganizationView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -370,12 +450,18 @@ class CreateOrganizationView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        error = _prepare_about_html(request, None)
+        if error:
+            return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
+
         texts = {"name": request.data["name"].strip()}
 
         if "short_description" in request.data:
             texts["short_description"] = request.data["short_description"]
         if "about" in request.data:
             texts["about"] = request.data["about"]
+        if "about_html" in request.data:
+            texts["about_html"] = request.data["about_html"]
         if "get_involved" in request.data:
             texts["get_involved"] = request.data["get_involved"]
 
@@ -470,6 +556,7 @@ class CreateOrganizationView(APIView):
                 fields_to_set = [
                     "short_description",
                     "about",
+                    "about_html",
                     "website",
                     "organization_size",
                     "get_involved",
@@ -597,6 +684,7 @@ class CreateOrganizationView(APIView):
                                 )
                             )
                 organization.save()
+                sync_organization_about_usages(organization)
                 return Response(
                     {
                         "message": "Organization {} successfully created".format(
@@ -711,6 +799,11 @@ class OrganizationAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        # Before any write below (hubs, sectors, translations, save).
+        error = _prepare_about_html(request, organization)
+        if error:
+            return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
+
         if "is_draft" in request.data:
             new_is_draft = request.data["is_draft"] in (
                 True,
@@ -745,6 +838,7 @@ class OrganizationAPIView(APIView):
             "name",
             "short_description",
             "about",
+            "about_html",
             "school",
             "organ",
             "website",
@@ -828,20 +922,14 @@ class OrganizationAPIView(APIView):
                 "translation_key": "short_description_translation",
             },
             {"key": "about", "translation_key": "about_translation"},
+            {"key": "about_html", "translation_key": "about_html_translation"},
             {"key": "school", "translation_key": "school_translation"},
             {"key": "organ", "translation_key": "organ_translation"},
             {"key": "get_involved", "translation_key": "get_involved_translation"},
         ]
 
-        # Drafts created before a source_language was required may have no
-        # language set, which edit_translations relies on.
-        if organization.language is None:
-            organization.language = get_fallback_language(request.LANGUAGE_CODE)
-
-        edit_translations(
-            items_to_translate, request.data, organization, "organization"
-        )
-
+        # Validate before any write that can't be undone (translations below).
+        sector_keys = None
         if "sectors" in request.data:
             _sector_keys = request.data["sectors"]
             sector_keys, err = sanitize_sector_inputs(_sector_keys)
@@ -860,50 +948,60 @@ class OrganizationAPIView(APIView):
                     },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            else:
-                # perform update of sectors
-                old_org_sector_mapping = OrganizationSectorMapping.objects.filter(
-                    organization=organization
-                )
-                # delete sectors that are not in the request data
-                for o_s_mapping in old_org_sector_mapping:
-                    if o_s_mapping.sector.key not in sector_keys:
-                        o_s_mapping.delete()
 
-                # add new sectors that are in the request data
-                old_sector_keys = list(
-                    set([x.sector.key for x in old_org_sector_mapping])
-                )
+        # Drafts created before a source_language was required may have no
+        # language set, which edit_translations relies on.
+        if organization.language is None:
+            organization.language = get_fallback_language(request.LANGUAGE_CODE)
 
-                order_value = len(sector_keys)
-                for sector_key in sector_keys:
-                    # create mapping only if the sector is not already mapped
-                    # to the organization
+        edit_translations(
+            items_to_translate, request.data, organization, "organization"
+        )
+        # Right after the translation rows are written: this request is not
+        # atomic, so a later error must not leave their images without usage
+        # rows. The stored About is kept until organization.save() below.
+        sync_organization_about_usages(organization, keep_saved_about=True)
 
-                    if sector_key in old_sector_keys:
-                        mapping = OrganizationSectorMapping.objects.filter(
-                            sector__key=sector_key, organization=organization
-                        ).first()
-                        mapping.order = order_value
-                        mapping.save()
+        if sector_keys is not None:
+            # perform update of sectors
+            old_org_sector_mapping = OrganizationSectorMapping.objects.filter(
+                organization=organization
+            )
+            # delete sectors that are not in the request data
+            for o_s_mapping in old_org_sector_mapping:
+                if o_s_mapping.sector.key not in sector_keys:
+                    o_s_mapping.delete()
+
+            # add new sectors that are in the request data
+            old_sector_keys = list(set([x.sector.key for x in old_org_sector_mapping]))
+
+            order_value = len(sector_keys)
+            for sector_key in sector_keys:
+                # create mapping only if the sector is not already mapped
+                # to the organization
+
+                if sector_key in old_sector_keys:
+                    mapping = OrganizationSectorMapping.objects.filter(
+                        sector__key=sector_key, organization=organization
+                    ).first()
+                    mapping.order = order_value
+                    mapping.save()
+                    order_value -= 1
+                else:
+                    try:
+                        sector = Sector.objects.get(key=sector_key)
+                        OrganizationSectorMapping.objects.create(
+                            sector=sector,
+                            organization=organization,
+                            order=order_value,
+                        )
                         order_value -= 1
-                    else:
-                        try:
-                            sector = Sector.objects.get(key=sector_key)
-                            OrganizationSectorMapping.objects.create(
-                                sector=sector,
-                                organization=organization,
-                                order=order_value,
+                    except Sector.DoesNotExist:
+                        logger.error(
+                            "Passed organization tag ID {} does not exist".format(
+                                sector_key
                             )
-                            order_value -= 1
-                        except Sector.DoesNotExist:
-                            logger.error(
-                                "Passed organization tag ID {} does not exist".format(
-                                    sector_key
-                                )
-                            )
-
-                pass
+                        )
 
         # TODO: rename organizationTags to organizationTypes
         old_organization_taggings = OrganizationTagging.objects.filter(
@@ -934,6 +1032,8 @@ class OrganizationAPIView(APIView):
                         )
 
         organization.save()
+        # Unconditional: translations may change the About HTML too.
+        sync_organization_about_usages(organization)
         return Response(
             {"message": _("successfully updated organization.")},
             status=status.HTTP_200_OK,

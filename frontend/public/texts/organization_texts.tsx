@@ -65,6 +65,12 @@ export default function getOrganizationTexts({ organization, locale, user, hubUr
       de:
         "Beschreibe, was deine Organisation macht, wie ihr arbeitet und welchen Einfluss ihr auf den Klimawandel habt.",
     },
+    how_to_describe_organization_rich_text: {
+      en:
+        "Describe what your organisation is doing, how you work and what impact you have on climate change. You can format the text, add links, YouTube videos and images. Up to 8,000 characters.",
+      de:
+        "Beschreibe, was deine Organisation macht, wie ihr arbeitet und welchen Einfluss ihr auf den Klimawandel habt. Du kannst den Text formatieren und Links, YouTube-Videos und Bilder einfügen. Bis zu 8.000 Zeichen.",
+    },
     we_are_a_suborganization: {
       en: "We are a sub-organisation of a larger organisation (e.g. local group)",
       de: "Wir sind eine Sub-Organisation einer größeren Organisation (z.B. eine lokale Gruppe)",

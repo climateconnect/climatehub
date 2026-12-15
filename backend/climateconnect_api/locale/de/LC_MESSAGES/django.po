@@ -75,3 +75,21 @@ msgstr "Dein Profil wurde erfolgreich verifiziert"
 #: climateconnect_api/views/user_views.py:490
 msgid "Permission Denied"
 msgstr "Zugriff abgelehnt"
+
+#: climateconnect_api/utility/rich_text.py:40
+#, python-format
+msgid ""
+"Your About text contains too much formatting (%(length)d of max %(max)d "
+"characters). Please shorten it."
+msgstr ""
+"Dein Über-uns-Text enthält zu viel Formatierung (%(length)d von max. "
+"%(max)d Zeichen). Bitte kürze ihn."
+
+#: climateconnect_api/utility/rich_text.py:44
+#, python-format
+msgid ""
+"Your About text is too long (%(length)d of max %(max)d characters). Please "
+"shorten it."
+msgstr ""
+"Dein Über-uns-Text ist zu lang (%(length)d von max. %(max)d Zeichen). "
+"Bitte kürze ihn."

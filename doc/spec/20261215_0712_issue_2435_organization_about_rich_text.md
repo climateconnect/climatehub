@@ -147,6 +147,11 @@ Rules:
 ### AC-8: Toggle and rollout (F10, D12)
 1. Toggle `ORGANIZATION_ABOUT_RICH_TEXT` exists after migrate: development on, staging and production off.
 2. Rollout follows brief section 9b: deploy → dry run → convert → staging on, view on `slot2` only → fix/re-run with `--deployed-at` if needed → production on.
+3. Choosing `--deployed-at` for a re-run (operator note):
+   - **First run**: no `--deployed-at`; converts every row.
+   - **Re-run while the toggle is off in production**: use the current time, not the deploy time. Admins still save through the old form, and each save bumps `updated_at` and converts with the converter version of that moment (convert-on-save). With the deploy time these rows would be skipped and keep the old conversion. Nobody writes in the new editor yet (`slot2` is view-only), so re-converting every row from `about` is safe.
+   - **Re-run after the toggle is on in production**: use the moment the production toggle was switched on. Rows saved in the old form before that are re-converted from `about`; texts written in the new editor afterwards are skipped.
+   - Always run with `--dry-run` first.
 
 ### AC-9: Texts and docs (F9)
 1. New UI texts (help text, limit message, labels) in English and German.

@@ -2,6 +2,7 @@ from django.contrib.auth.models import User
 from django.db import models
 from django.db.models import Q
 
+from organization.models.organization import Organization
 from organization.models.project import Project
 
 
@@ -12,7 +13,7 @@ def rich_text_image_path(instance, filename):
 
 
 class RichTextImage(models.Model):
-    """An image uploaded for a rich-text field (e.g. a project description).
+    """An image uploaded for a rich-text field (project description, organization about).
 
     The image is owned by the user who uploaded it. Where it is used is
     recorded in :class:`RichTextImageUsage`, which is kept in sync with the
@@ -92,7 +93,11 @@ class RichTextImageUsage(models.Model):
     """
 
     PROJECT_DESCRIPTION = "project_description"
-    FIELD_CHOICES = ((PROJECT_DESCRIPTION, "Project description"),)
+    ORGANIZATION_ABOUT = "organization_about"
+    FIELD_CHOICES = (
+        (PROJECT_DESCRIPTION, "Project description"),
+        (ORGANIZATION_ABOUT, "Organization about"),
+    )
 
     image = models.ForeignKey(
         RichTextImage,
@@ -107,6 +112,16 @@ class RichTextImageUsage(models.Model):
         Project,
         related_name="rich_text_image_usages",
         verbose_name="Project",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+    )
+
+    # Same as for projects: deleting the organization only removes the usage.
+    organization = models.ForeignKey(
+        Organization,
+        related_name="rich_text_image_usages",
+        verbose_name="Organization",
         on_delete=models.CASCADE,
         null=True,
         blank=True,
@@ -134,14 +149,28 @@ class RichTextImageUsage(models.Model):
                 condition=Q(project__isnull=False),
                 name="unique_rich_text_image_usage_project",
             ),
-            # Later entity types add their FK here: exactly one must be set.
+            models.UniqueConstraint(
+                fields=["image", "organization", "field"],
+                condition=Q(organization__isnull=False),
+                name="unique_rich_text_image_usage_organization",
+            ),
+            # Exactly one entity FK is set. Later entity types add theirs here.
             models.CheckConstraint(
-                condition=Q(project__isnull=False),
+                condition=(
+                    Q(project__isnull=False, organization__isnull=True)
+                    | Q(project__isnull=True, organization__isnull=False)
+                ),
                 name="rich_text_image_usage_has_entity",
             ),
         ]
 
     def __str__(self):
+        if self.organization_id is not None:
+            return "Image %s in %s of organization %s" % (
+                self.image_id,
+                self.field,
+                self.organization_id,
+            )
         return "Image %s in %s of project %s" % (
             self.image_id,
             self.field,

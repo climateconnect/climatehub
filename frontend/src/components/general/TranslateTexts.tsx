@@ -21,7 +21,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import useBottomBarSpace from "../hooks/useBottomBarSpace";
 import SaveIcon from "@mui/icons-material/Save";
 import KeyboardBackspaceIcon from "@mui/icons-material/KeyboardBackspace";
-import ProjectDescriptionEditor from "../editProject/ProjectDescriptionEditor";
+import RichTextEditor from "../richText/RichTextEditor";
 
 const RootContainer = styled(Container)(({ theme }) => ({
   marginTop: theme.spacing(2),
@@ -344,6 +344,7 @@ export default function TranslateTexts({
                   maxCharacters={textObj.maxCharacters}
                   showCharacterCounter={textObj.showCharacterCounter}
                   richText={textObj.richText}
+                  richTextCharacterLimit={textObj.richTextCharacterLimit}
                 />
               );
           })}
@@ -379,6 +380,7 @@ function TranslationBlock({
   maxCharacters,
   showCharacterCounter,
   richText,
+  richTextCharacterLimit,
 }: any) {
   const flatDataKey = dataKey.includes(".")
     ? dataKey.split(".")[dataKey.split(".").length - 1]
@@ -410,8 +412,9 @@ function TranslationBlock({
         <>
           <TranslationBlockElementWrapper>
             {!noHeadline && <SectionHeader color="primary">{texts[headlineTextKey]}</SectionHeader>}
-            <ProjectDescriptionEditor
-              descriptionHtml={originalContent || ""}
+            <RichTextEditor
+              html={originalContent || ""}
+              characterLimit={richTextCharacterLimit}
               onChange={(html) => changeOriginalText(html, dataKey)}
             />
           </TranslationBlockElementWrapper>
@@ -419,8 +422,9 @@ function TranslationBlock({
             {!noHeadline && (
               <SectionHeader color="primary">{targetLanguageTexts[headlineTextKey]}</SectionHeader>
             )}
-            <ProjectDescriptionEditor
-              descriptionHtml={translationContent || ""}
+            <RichTextEditor
+              html={translationContent || ""}
+              characterLimit={richTextCharacterLimit}
               onChange={(html) => handleTranslationChange(html, dataKey, indexInArray)}
             />
           </TranslationBlockElementWrapper>

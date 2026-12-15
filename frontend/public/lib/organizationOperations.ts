@@ -125,6 +125,7 @@ function getOrganizationInfo(organization, editMode) {
     short_description: organization.short_description,
     website: organization.website,
     about: organization.about,
+    about_html: organization.about_html,
   };
 
   const sectors = {

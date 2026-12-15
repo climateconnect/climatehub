@@ -1,5 +1,4 @@
 import logging
-import re
 import traceback
 import zoneinfo
 from datetime import datetime
@@ -36,6 +35,10 @@ from climateconnect_api.models import (
 from climateconnect_api.models.language import Language
 from climateconnect_api.tasks import calculate_project_rankings
 from climateconnect_api.utility.content_shares import save_content_shared
+from climateconnect_api.utility.rich_text import (
+    PROJECT_DESCRIPTION_LIMIT,
+    check_rich_text_length,
+)
 from climateconnect_api.utility.rich_text_image_html import (
     RichTextImageHtmlError,
     resolve_rich_text_images,
@@ -715,15 +718,6 @@ class ListUpcomingEventsView(APIView):
             return None
 
 
-def _check_description_html_length(raw):
-    """Return an error message if a description is too long, else None."""
-    if len(raw) > 20000:
-        return "Description HTML is too long (max 20000 characters)."
-    if len(re.sub(r"<[^>]+>", "", raw)) > 4000:
-        return "Your description text is too long (max 4000 characters). Please shorten it."
-    return None
-
-
 def _resolve_translated_descriptions(request, project):
     """Resolve the images in every description_html of request.data["translations"].
 
@@ -736,7 +730,9 @@ def _resolve_translated_descriptions(request, project):
     for texts in translations.values():
         if not isinstance(texts, dict) or not texts.get("description_html"):
             continue
-        error = _check_description_html_length(texts["description_html"])
+        error = check_rich_text_length(
+            texts["description_html"], PROJECT_DESCRIPTION_LIMIT
+        )
         if error:
             return error
         try:
@@ -798,7 +794,7 @@ class CreateProjectView(APIView):
             "name": 1024,
             "short_description": 280,
             "description": 4800,
-            "description_html": 20000,
+            "description_html": PROJECT_DESCRIPTION_LIMIT.max_html,
             "website": 256,
             "additional_loc_info": 256,
         }
@@ -813,15 +809,13 @@ class CreateProjectView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+        # The HTML limit is covered by max_chars above (with its own message).
         if "description_html" in request.data:
-            stripped = re.sub(r"<[^>]+>", "", request.data["description_html"])
-            if len(stripped) > 4000:
-                return Response(
-                    {
-                        "message": "Your description text is too long (max 4000 characters). Please shorten it."
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            error = check_rich_text_length(
+                request.data["description_html"], PROJECT_DESCRIPTION_LIMIT
+            )
+            if error:
+                return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
 
         # --- registration_config pre-creation validation ---
         # Run before the status check so invalid data is rejected early.
@@ -1132,7 +1126,7 @@ class ProjectAPIView(APIView):
 
         if "description_html" in request.data:
             raw = request.data["description_html"]
-            error = _check_description_html_length(raw)
+            error = check_rich_text_length(raw, PROJECT_DESCRIPTION_LIMIT)
             if error:
                 return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
             try:

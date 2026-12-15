@@ -7,6 +7,7 @@ import EditOrganizationRoot from "./EditOrganizationRoot";
 import UserContext from "../context/UserContext";
 import FeedbackContext from "../context/FeedbackContext";
 import { apiRequest } from "../../../public/lib/apiOperations";
+import { FeatureToggleContext } from "../featureToggle";
 
 const pushMock = jest.fn();
 jest.mock("next/router", () => ({
@@ -59,7 +60,10 @@ jest.mock("../account/EditAccountPage", () => {
 jest.mock("../general/TranslateTexts", () => {
   return function MockTranslateTexts(props: any) {
     return (
-      <div data-testid="translate-texts">
+      <div
+        data-testid="translate-texts"
+        data-texts-to-translate={JSON.stringify(props.textsToTranslate)}
+      >
         <button data-testid="translations-submit-button" onClick={props.onSubmit}>
           {props.submitButtonText}
         </button>
@@ -107,33 +111,43 @@ function renderComponent({
   showFeedbackMessage = jest.fn(),
   user = null as any,
   user_role = undefined as any,
+  aboutRichText = false,
 } = {}) {
+  const toggles = {
+    toggles: {},
+    isEnabled: (feature: string) => aboutRichText && feature === "ORGANIZATION_ABOUT_RICH_TEXT",
+    isLoading: false,
+    error: null,
+    environment: "development",
+  };
   return {
     showFeedbackMessage,
     ...render(
-      <ThemeProvider theme={theme}>
-        <UserContext.Provider value={makeUserContext(locale, user) as any}>
-          <FeedbackContext.Provider value={{ showFeedbackMessage }}>
-            <EditOrganizationRoot
-              allSectors={[]}
-              errorMessage=""
-              existingName=""
-              existingUrlSlug=""
-              handleSetErrorMessage={jest.fn()}
-              handleSetExistingName={jest.fn()}
-              handleSetExistingUrlSlug={jest.fn()}
-              handleSetLocationOptionsOpen={jest.fn()}
-              infoMetadata={{}}
-              initialTranslations={{}}
-              locationInputRef={{ current: null }}
-              organization={organization as any}
-              tagOptions={[]}
-              hubUrl={undefined}
-              user_role={user_role}
-            />
-          </FeedbackContext.Provider>
-        </UserContext.Provider>
-      </ThemeProvider>
+      <FeatureToggleContext.Provider value={toggles as any}>
+        <ThemeProvider theme={theme}>
+          <UserContext.Provider value={makeUserContext(locale, user) as any}>
+            <FeedbackContext.Provider value={{ showFeedbackMessage }}>
+              <EditOrganizationRoot
+                allSectors={[]}
+                errorMessage=""
+                existingName=""
+                existingUrlSlug=""
+                handleSetErrorMessage={jest.fn()}
+                handleSetExistingName={jest.fn()}
+                handleSetExistingUrlSlug={jest.fn()}
+                handleSetLocationOptionsOpen={jest.fn()}
+                infoMetadata={{}}
+                initialTranslations={{}}
+                locationInputRef={{ current: null }}
+                organization={organization as any}
+                tagOptions={[]}
+                hubUrl={undefined}
+                user_role={user_role}
+              />
+            </FeedbackContext.Provider>
+          </UserContext.Provider>
+        </ThemeProvider>
+      </FeatureToggleContext.Provider>
     ),
   };
 }
@@ -382,5 +396,126 @@ describe("EditOrganizationRoot draft publishing", () => {
 
     expect(getByLabelText("Delete organisation")).toBeInTheDocument();
     expect(queryByLabelText("Delete Draft")).not.toBeInTheDocument();
+  });
+});
+
+describe("EditOrganizationRoot About rich text (ORGANIZATION_ABOUT_RICH_TEXT)", () => {
+  const getAboutEntry = (getByTestId) => {
+    const entries = JSON.parse(
+      getByTestId("translate-texts").getAttribute("data-texts-to-translate")
+    );
+    return entries.find((e) => e.headlineTextKey === "about");
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("translates the plain-text About when the toggle is off", () => {
+    const { getByTestId } = renderComponent();
+    fireEvent.click(getByTestId("check-translations-button"));
+    const about = getAboutEntry(getByTestId);
+    expect(about.textKey).toBe("info.about");
+    expect(about.richText).toBeUndefined();
+  });
+
+  it("translates about_html in the rich-text editor with the About limit when the toggle is on", () => {
+    const { getByTestId } = renderComponent({ aboutRichText: true });
+    fireEvent.click(getByTestId("check-translations-button"));
+    const about = getAboutEntry(getByTestId);
+    expect(about.textKey).toBe("info.about_html");
+    expect(about.richText).toBe(true);
+    expect(about.richTextCharacterLimit).toBe(8000);
+  });
+
+  it("sends a changed about_html from the info object in the edit payload", async () => {
+    (apiRequest as jest.Mock).mockImplementation(({ method }) => {
+      if (method === "get") {
+        return Promise.resolve({
+          data: rawOrganizationFixture({
+            is_draft: false,
+            about: "About",
+            about_html: "<p>Old</p>",
+          }),
+        });
+      }
+      return Promise.resolve({});
+    });
+    const organization = {
+      ...baseOrganization,
+      language: "en",
+      image: "http://example.com/image.png",
+      types: [{ key: "ngo", hide_get_involved: false }],
+      info: {
+        ...baseOrganization.info,
+        location: { place_id: 1 },
+        about_html: "<p><strong>New</strong></p>",
+      },
+    };
+    const { getByTestId } = renderComponent({ organization, aboutRichText: true });
+    fireEvent.click(getByTestId("submit-button"));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(expect.objectContaining({ method: "patch" }))
+    );
+    const patchCall = (apiRequest as jest.Mock).mock.calls.find(([a]) => a.method === "patch");
+    expect(patchCall[0].payload.about_html).toBe("<p><strong>New</strong></p>");
+  });
+
+  function mockLocaleTranslatedGet() {
+    // The GET used for the diff is locale-translated: both About fields differ
+    // from the source-language form state although only one was edited.
+    (apiRequest as jest.Mock).mockImplementation(({ method }) => {
+      if (method === "get") {
+        return Promise.resolve({
+          data: rawOrganizationFixture({
+            is_draft: false,
+            about: "Über uns",
+            about_html: "<p>Über uns</p>",
+          }),
+        });
+      }
+      return Promise.resolve({});
+    });
+  }
+
+  const organizationWithBothAbouts = {
+    ...baseOrganization,
+    language: "en",
+    image: "http://example.com/image.png",
+    types: [{ key: "ngo", hide_get_involved: false }],
+    info: {
+      ...baseOrganization.info,
+      location: { place_id: 1 },
+      about: "Edited plain About",
+      about_html: "<p>About</p>",
+    },
+  };
+
+  async function getPatchPayload() {
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(expect.objectContaining({ method: "patch" }))
+    );
+    return (apiRequest as jest.Mock).mock.calls.find(([a]) => a.method === "patch")[0].payload;
+  }
+
+  it("never sends about_html in the edit payload when the toggle is off", async () => {
+    mockLocaleTranslatedGet();
+    const { getByTestId } = renderComponent({ organization: organizationWithBothAbouts });
+    fireEvent.click(getByTestId("submit-button"));
+    const payload = await getPatchPayload();
+    expect(payload.about).toBe("Edited plain About");
+    expect(payload).not.toHaveProperty("about_html");
+  });
+
+  it("never sends the plain about in the edit payload when the toggle is on", async () => {
+    mockLocaleTranslatedGet();
+    const { getByTestId } = renderComponent({
+      organization: organizationWithBothAbouts,
+      aboutRichText: true,
+    });
+    fireEvent.click(getByTestId("submit-button"));
+    const payload = await getPatchPayload();
+    expect(payload.about_html).toBe("<p>About</p>");
+    expect(payload).not.toHaveProperty("about");
   });
 });

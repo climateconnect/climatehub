@@ -24,6 +24,8 @@ import ConfirmDialog from "./../dialogs/ConfirmDialog";
 import SelectDialog from "./../dialogs/SelectDialog";
 import UploadImageDialog from "./../dialogs/UploadImageDialog";
 import DetailledDescriptionInput from "./DetailledDescriptionInput";
+import { useFeatureToggles } from "../featureToggle";
+import { ORGANIZATION_ABOUT_RICH_TEXT_TOGGLE } from "../../../public/lib/organizationAbout";
 import SelectField from "../general/SelectField";
 import RequiredFieldsNotice from "../general/RequiredFieldsNotice";
 import { AvatarImage, UserAvatar } from "./UserAvatar";
@@ -247,6 +249,7 @@ export default function EditAccountPage({
   loadingSecondarySubmit,
 }: any) {
   const { locale } = useContext(UserContext);
+  const { isEnabled } = useFeatureToggles();
   const { showFeedbackMessage } = useContext(FeedbackContext);
   const texts = getTexts({ page: "account", locale: locale });
   const organizationTexts = getTexts({ page: "organization", locale: locale });
@@ -670,6 +673,9 @@ export default function EditAccountPage({
     } else return null;
   };
   const detailledDescription = getDetailledDescription();
+  // Organisation About: rich-text editor on `rich_text_key` (about_html) when the toggle is on
+  const detailledDescriptionRichText =
+    !!detailledDescription?.rich_text_key && isEnabled(ORGANIZATION_ABOUT_RICH_TEXT_TOGGLE, false);
 
   const handleValueChange = (event, key) => {
     setEditedAccount({
@@ -883,10 +889,24 @@ export default function EditAccountPage({
           {detailledDescription && (
             <DetailledDescriptionInput
               title={detailledDescription.name}
-              helpText={detailledDescription.helptext}
-              value={detailledDescription.value}
+              helpText={
+                detailledDescriptionRichText
+                  ? detailledDescription.rich_text_helptext
+                  : detailledDescription.helptext
+              }
+              value={
+                detailledDescriptionRichText
+                  ? editedAccount.info[detailledDescription.rich_text_key]
+                  : detailledDescription.value
+              }
               onChange={handleValueChange}
-              infoKey={detailledDescription.key}
+              infoKey={
+                detailledDescriptionRichText
+                  ? detailledDescription.rich_text_key
+                  : detailledDescription.key
+              }
+              richText={detailledDescriptionRichText}
+              characterLimit={detailledDescription.rich_text_character_limit}
             />
           )}
         </DetailledDescriptionContainer>

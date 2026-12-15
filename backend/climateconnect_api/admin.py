@@ -128,7 +128,7 @@ admin.site.register(UserProfileTranslation, UserProfileTranslationAdmin)
 
 class RichTextImageUsageInline(admin.TabularInline):
     model = RichTextImageUsage
-    fields = ["project", "field", "created_at"]
+    fields = ["project", "organization", "field", "created_at"]
     readonly_fields = fields
     extra = 0
     can_delete = False
@@ -163,6 +163,8 @@ class RichTextImageAdmin(admin.ModelAdmin):
         "owner__last_name",
         "usages__project__name",
         "usages__project__url_slug",
+        "usages__organization__name",
+        "usages__organization__url_slug",
     ]
     list_select_related = ["owner"]
     ordering = ["-created_at"]

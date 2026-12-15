@@ -451,6 +451,17 @@ The project description uses rich-text HTML stored in `description_html`. The le
 
 **Display**: the project detail page renders `description_html` directly via `dangerouslySetInnerHTML`. YouTube iframes are rendered natively by the browser.
 
+#### Organisation About (`about_html`)
+
+Spec: `doc/spec/20261215_0712_issue_2435_organization_about_rich_text.md` (feature toggle `ORGANIZATION_ABOUT_RICH_TEXT`; the backend accepts both inputs regardless of the toggle).
+
+- **Read**: `GET /api/organizations/{slug}/` returns `about` (plain, as before) and `about_html`, both in the requested language: if a translation row for that language exists, its value is returned as-is. With `?edit_view=true` both are returned untranslated, and each entry of `translations` has `about_translation` and `about_html_translation`.
+- **Write**: `POST /api/create_organization/` and `PATCH /api/organizations/{slug}/` accept `about_html`, also inside `translations.<lang>.about_html` (hand-written, with `is_manual_translation: true`). Same allowlist, image rules and 10-image limit as the project description; on create only the user's own images are kept, on edit also images already used in this organisation's About. An empty editor (`<p></p>`, whitespace) is stored as `""`.
+- **Limit**: 8 000 text characters (without markup) and 40 000 raw HTML characters, for the source and hand-written translations (DeepL output is not checked). Over the limit → `400 {"message": "<translated message with length and limit>"}`, nothing saved.
+- **Legacy input**: plain `about` (or `translations.<lang>.about`) without `about_html` is converted to `about_html` with the v2 converter; no limit on this path. If both are sent, `about_html` wins. `about` / `about_translation` keep being stored as sent.
+- **Translation**: `about_html` is translated by DeepL in HTML mode into `about_html_translation`.
+- **Conversion**: `python manage.py migrate_organization_about_to_tiptap [--dry-run] [--deployed-at <ISO datetime>]` converts existing `about` / `about_translation`; it doesn't change `updated_at` and is idempotent.
+
 #### Event Registration (`registration_config`)
 
 Event-type projects expose an optional nested `registration_config` object on all project endpoints. For non-event projects the field is always `null`.
@@ -1250,7 +1261,7 @@ A non-2xx response always means the goal was not changed.
 
 ### Rich-text images
 
-Upload of one image for a rich-text field (v1: project description). Spec:
+Upload of one image for a rich-text field (project description, organisation About). Spec:
 `doc/spec/20260708_1302_rich_text_image_support.md`.
 
 | Endpoint | Method | Auth Required | Description |
@@ -1258,7 +1269,7 @@ Upload of one image for a rich-text field (v1: project description). Spec:
 | `/api/rich-text-images/` | POST | Yes | Upload one image (`multipart/form-data`, file part `image`) |
 
 - **No entity in the request.** The image belongs to the uploader and isn't linked anywhere yet. It's linked when
-  the project is saved with the image in its `description_html` (and in any translation).
+  the project or organisation is saved with the image in its `description_html` / `about_html` (and in any translation).
 - **Accepted**: JPEG, PNG, WebP up to 20 MB. Type is detected from the content. Pixel limit: about 110 MP for
   JPEG, 40 MP for PNG/WebP. Location and other metadata are removed from the stored original.
 - **Rate limit**: 20 uploads per user per hour (`429` with `Retry-After`). The first throttled request per user and

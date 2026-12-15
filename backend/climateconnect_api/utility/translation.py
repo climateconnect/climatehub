@@ -11,6 +11,10 @@ from rest_framework.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
 
+# Keys whose values are rich-text HTML: DeepL translates them in HTML mode and
+# hand-written translations are sanitised with the rich-text allowlist.
+RICH_TEXT_HTML_KEYS = frozenset({"description_html", "about_html"})
+
 
 def get_locale(language_code):
     LANGUAGE_CODE_MAP = {
@@ -175,7 +179,7 @@ def get_translations(
                         "translated_text": texts[key],
                     }
                 else:
-                    is_html = key == "description_html"
+                    is_html = key in RICH_TEXT_HTML_KEYS
                     translated_text_object = translate_text(
                         texts[key], source_language, target_language, is_html=is_html
                     )
@@ -255,7 +259,7 @@ def edit_translations(items_to_translate, data, item, type):
                     and len(passed_lang_translation[translation_keys["key"]]) > 0
                 ):
                     value = passed_lang_translation[translation_keys["key"]]
-                    if translation_keys["key"] == "description_html":
+                    if translation_keys["key"] in RICH_TEXT_HTML_KEYS:
                         from climateconnect_api.utility.html import (
                             sanitize_html,
                             PROJECT_DESCRIPTION_ALLOWED_TAGS,
@@ -273,19 +277,40 @@ def edit_translations(items_to_translate, data, item, type):
                         value,
                     )
                 else:
-                    is_html = translation_keys["key"] == "description_html"
                     setattr(
                         db_translation,
                         translation_keys["translation_key"],
-                        translate_text(
-                            getattr(item, translation_keys["key"]),
-                            item.language.language_code,
-                            language_code,
-                            is_html=is_html,
-                        )["translated_text"],
+                        _translate_item_field(
+                            item, translation_keys["key"], language_code
+                        ),
                     )
 
             db_translation.save()
+
+
+def _translate_item_field(item, key, language_code):
+    """DeepL-translate item.<key> into language_code; HTML keys are translated
+    in HTML mode and the result is sanitised with the rich-text allowlist."""
+    is_html = key in RICH_TEXT_HTML_KEYS
+    translated = translate_text(
+        getattr(item, key),
+        item.language.language_code,
+        language_code,
+        is_html=is_html,
+    )["translated_text"]
+    if is_html and translated:
+        from climateconnect_api.utility.html import (
+            sanitize_html,
+            PROJECT_DESCRIPTION_ALLOWED_TAGS,
+            PROJECT_DESCRIPTION_ALLOWED_ATTRIBUTES,
+        )
+
+        translated = sanitize_html(
+            translated,
+            allowed_tags=PROJECT_DESCRIPTION_ALLOWED_TAGS,
+            allowed_attributes=PROJECT_DESCRIPTION_ALLOWED_ATTRIBUTES,
+        )
+    return translated
 
 
 def edit_translation(
@@ -307,20 +332,16 @@ def edit_translation(
                 or db_translation.is_manual_translation is False
             ):
                 if translation_keys["key"] in changed_properties:
-                    is_html = translation_keys["key"] == "description_html"
                     setattr(
                         db_translation,
                         translation_keys["translation_key"],
-                        translate_text(
-                            getattr(item, translation_keys["key"]),
-                            item.language.language_code,
-                            language_code,
-                            is_html=is_html,
-                        )["translated_text"],
+                        _translate_item_field(
+                            item, translation_keys["key"], language_code
+                        ),
                     )
             else:
                 value = passed_translation[translation_keys["key"]]
-                if translation_keys["key"] == "description_html":
+                if translation_keys["key"] in RICH_TEXT_HTML_KEYS:
                     from climateconnect_api.utility.html import (
                         sanitize_html,
                         PROJECT_DESCRIPTION_ALLOWED_TAGS,
@@ -341,16 +362,10 @@ def edit_translation(
             translation_keys["key"] in changed_properties
             and db_translation.is_manual_translation is False
         ):
-            is_html = translation_keys["key"] == "description_html"
             setattr(
                 db_translation,
                 translation_keys["translation_key"],
-                translate_text(
-                    getattr(item, translation_keys["key"]),
-                    item.language.language_code,
-                    language_code,
-                    is_html=is_html,
-                )["translated_text"],
+                _translate_item_field(item, translation_keys["key"], language_code),
             )
 
     db_translation.save()
