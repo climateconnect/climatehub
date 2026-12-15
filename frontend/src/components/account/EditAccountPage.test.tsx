@@ -6,6 +6,7 @@ import theme from "../../themes/theme";
 import FeedbackContext from "../context/FeedbackContext";
 import UserContext from "../context/UserContext";
 import EditAccountPage from "./EditAccountPage";
+import { FeatureToggleContext } from "../featureToggle";
 
 jest.mock("../../../public/lib/imageOperations", () => ({
   __esModule: true,
@@ -207,5 +208,68 @@ describe("EditAccountPage background image", () => {
     pasteFile(zone, file);
     await screen.findByTestId("upload-image-dialog");
     expect(screen.getAllByTestId("upload-image-dialog")).toHaveLength(1);
+  });
+});
+
+describe("EditAccountPage organisation About (ORGANIZATION_ABOUT_RICH_TEXT)", () => {
+  const aboutMetadata = {
+    about: {
+      name: "About",
+      key: "about",
+      type: "detailled_description",
+      helptext: "plain help",
+      rich_text_key: "about_html",
+      rich_text_character_limit: 8000,
+      rich_text_helptext: "rich help",
+    },
+  };
+
+  function renderWithToggle(aboutRichText: boolean) {
+    const toggles = {
+      toggles: {},
+      isEnabled: (feature: string) => aboutRichText && feature === "ORGANIZATION_ABOUT_RICH_TEXT",
+      isLoading: false,
+      error: null,
+      environment: "development",
+    };
+    return render(
+      <FeatureToggleContext.Provider value={toggles as any}>
+        <ThemeProvider theme={theme}>
+          <UserContext.Provider value={defaultContext as any}>
+            <FeedbackContext.Provider value={{ showFeedbackMessage: jest.fn() }}>
+              <EditAccountPage
+                account={{
+                  ...baseAccount,
+                  info: { about: "Plain about", about_html: "<p>Rich about</p>" },
+                }}
+                possibleAccountTypes={undefined}
+                maxAccountTypes={5}
+                infoMetadata={aboutMetadata}
+                handleSubmit={jest.fn()}
+                handleCancel={jest.fn()}
+                errorMessage=""
+                existingName=""
+                existingUrlSlug=""
+                type="organization"
+                allSectors={[]}
+              />
+            </FeedbackContext.Provider>
+          </UserContext.Provider>
+        </ThemeProvider>
+      </FeatureToggleContext.Provider>
+    );
+  }
+
+  it("shows the plain text field with `about` when the toggle is off", () => {
+    renderWithToggle(false);
+    expect(screen.getByDisplayValue("Plain about")).toBeInTheDocument();
+    expect(screen.queryByText(/\/8000/)).not.toBeInTheDocument();
+  });
+
+  it("shows the rich-text editor with the About limit when the toggle is on", () => {
+    renderWithToggle(true);
+    expect(screen.queryByDisplayValue("Plain about")).not.toBeInTheDocument();
+    expect(screen.getByText(/\/8000/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Insert YouTube video/i)).toBeInTheDocument();
   });
 });

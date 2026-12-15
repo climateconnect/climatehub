@@ -61,7 +61,7 @@ export default function Share({
         };
       });
   const { locale } = useContext(UserContext);
-  const texts = getTexts({ page: "project", locale: locale, hubName: hubName });
+  const texts = getTexts({ page: "project", locale: locale, hubUrl: hubName });
   const projectTypeTexts = getProjectTypeTexts(texts);
   const theme = useTheme();
   const [organizationError, setOrganizationError] = useState("");

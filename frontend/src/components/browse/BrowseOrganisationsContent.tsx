@@ -16,10 +16,10 @@ export default function BrowseOrganisationsContent(props: Props) {
       filterChoices={props.filterChoices}
       initialLocationFilter={props.initialLocationFilter}
       customSearchBarLabels={props.customSearchBarLabels}
-      renderItems={({ items, hasMore, isFetchingMoreData, handleLoadMoreData, hubUrl }) => (
+      renderItems={({ items, hasMore, isFetchingMoreData, handleLoadMoreData, browseHubSlug }) => (
         <OrganizationPreviews
           hasMore={hasMore}
-          loadFunc={() => handleLoadMoreData(hubUrl)}
+          loadFunc={() => handleLoadMoreData(browseHubSlug)}
           organizations={items}
           parentHandlesGridItems
           isLoading={isFetchingMoreData}

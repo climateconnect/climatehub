@@ -1,4 +1,3 @@
-import NextCookies from "next-cookies";
 import React, { useContext, useState } from "react";
 import Cookies from "universal-cookie";
 import { apiRequest } from "../public/lib/apiOperations";
@@ -12,7 +11,7 @@ import { transformThemeData } from "../src/themes/transformThemeData";
 import theme from "../src/themes/theme";
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const [settings, hubThemeData] = await Promise.all([
     getSettings(auth_token, ctx.locale),
     getHubTheme(ctx.query.hub),

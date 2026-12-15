@@ -127,6 +127,13 @@ class OrganizationTranslation(models.Model):
         blank=True,
     )
 
+    about_html_translation = models.TextField(
+        help_text="Translation of the rich-text (HTML) about section",
+        verbose_name="About section HTML translation",
+        null=True,
+        blank=True,
+    )
+
     short_description_translation = models.TextField(
         help_text="Translation of short description",
         verbose_name="Short description translation",

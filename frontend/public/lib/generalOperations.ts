@@ -1,6 +1,7 @@
 export function getParams(url) {
   if (!url) return [];
-  const paramContent = url.split("?")[1];
+  // drop the hash (e.g. a tab like "#team"), or it ends up in the last param's value
+  const paramContent = url.split("#")[0].split("?")[1];
   if (!paramContent) return [];
   const rawParams = paramContent.split("&");
   return rawParams.reduce((obj, param) => {

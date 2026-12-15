@@ -1,4 +1,3 @@
-import NextCookies from "next-cookies";
 import React, { useContext, useEffect, useState, useMemo } from "react";
 import Cookies from "universal-cookie";
 import ROLE_TYPES from "../../../public/data/role_types";
@@ -22,6 +21,7 @@ import { HubContext } from "../../../src/components/context/HubContext";
 import { parseData } from "../../../public/lib/parsingOperations";
 import {
   WASSERAKTIONSWOCHEN_PARENT_SLUG,
+  getWasseraktionswochenUrl,
   isWasseraktionswochenEnabled,
 } from "../../../public/data/wasseraktionswochen_config.js";
 
@@ -33,6 +33,8 @@ const MainContent = styled("div", {
   shouldForwardProp: (prop) => prop !== "$showSimilarProjects",
 })<{ $showSimilarProjects: boolean }>(({ theme, $showSimilarProjects }) => ({
   width: $showSimilarProjects ? "80%" : "100%",
+  // Let wide content (e.g. the guest list grid) scroll inside instead of widening the page
+  minWidth: 0,
   [theme.breakpoints.down("lg")]: {
     width: "100%",
   },
@@ -75,7 +77,16 @@ const parseComments = (comments) => {
 };
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = NextCookies(ctx);
+  // The parent event has its own landing page. This redirect must live here and not in
+  // next.config.js: a config redirect on the /_next/data route makes client-side
+  // navigation (e.g. from browse) render this page without props.
+  if (isWasseraktionswochenEnabled() && ctx.query.projectId === WASSERAKTIONSWOCHEN_PARENT_SLUG) {
+    return {
+      redirect: { destination: getWasseraktionswochenUrl(ctx.locale), permanent: false },
+    };
+  }
+
+  const { auth_token } = ctx.req.cookies;
   const projectUrl = encodeURI(ctx?.query?.projectId);
   // Updated to ensure `hubUrl` is only encoded if `ctx.query.hub` is defined and not null.
   // This prevents `encodeURI` from converting `undefined` or `null` into the string "undefined" or "null".
@@ -125,6 +136,7 @@ export async function getServerSideProps(ctx) {
       following: userInteractions.following,
       liking: userInteractions.liking,
       hasRequestedToJoin: userInteractions.has_requested_to_join,
+      openJoinRequestId: userInteractions.open_join_request_id ?? null,
       isRegistered: userInteractions.is_registered ?? false,
       hasAttended: userInteractions.has_attended ?? false,
       adminCancelled: userInteractions.admin_cancelled ?? false,
@@ -146,6 +158,7 @@ export default function ProjectPage({
   following,
   liking,
   hasRequestedToJoin,
+  openJoinRequestId,
   isRegistered,
   hasAttended,
   adminCancelled,
@@ -162,15 +175,20 @@ export default function ProjectPage({
   const [message, setMessage] = useState({ message: undefined, messageType: undefined });
   const [isUserFollowing, setIsUserFollowing] = useState(following);
   const [isUserLiking, setIsUserLiking] = useState(liking);
-  const [requestedToJoinProject, setRequestedToJoinProject] = useState(hasRequestedToJoin);
+  // "Requested" state of the Join button and the id of the own open request (team tab row).
+  // The id can be unknown while requested, e.g. after an "already exists" answer.
+  const [joinRequest, setJoinRequest] = useState({
+    requested: hasRequestedToJoin,
+    openRequestId: openJoinRequestId,
+  });
   const [followingChangePending, setFollowingChangePending] = useState(false);
   const [likingChangePending, setLikingChangePending] = useState(false);
 
-  // Re-sync with fresh SSR props, e.g. after leaving the team (same-URL router.push keeps state)
+  // Re-sync with fresh SSR props (a same-URL router.push keeps state)
   useEffect(() => {
     setCurrentMembers(members);
-    setRequestedToJoinProject(hasRequestedToJoin);
-  }, [members, hasRequestedToJoin]);
+    setJoinRequest({ requested: hasRequestedToJoin, openRequestId: openJoinRequestId });
+  }, [members, hasRequestedToJoin, openJoinRequestId]);
   const [numberOfLikes, setNumberOfLikes] = useState(project?.number_of_likes);
   const [numberOfFollowers, setNumberOfFollowers] = useState(project?.number_of_followers);
   const { CUSTOM_HUB_URLS, locale, user } = useContext(UserContext);
@@ -229,8 +247,12 @@ export default function ProjectPage({
     setLikingChangePending(pending);
   };
 
-  const handleJoinRequest = (newValue) => {
-    setRequestedToJoinProject(newValue);
+  // Without a new id (e.g. "already exists") keep the one already known.
+  const handleJoinRequest = (requested: boolean, openRequestId: number | null = null) => {
+    setJoinRequest((prev) => ({
+      requested,
+      openRequestId: requested ? openRequestId ?? prev.openRequestId : null,
+    }));
   };
 
   const refreshMembers = async () => {
@@ -310,7 +332,8 @@ export default function ProjectPage({
               similarProjects={similarProjects}
               handleHideContent={handleHideContent}
               showSimilarProjects={showSimilarProjects}
-              requestedToJoinProject={requestedToJoinProject}
+              requestedToJoinProject={joinRequest.requested}
+              openJoinRequestId={joinRequest.openRequestId}
               handleJoinRequest={handleJoinRequest}
               onMembersRefreshed={refreshMembers}
               hubSupporters={hubSupporters}

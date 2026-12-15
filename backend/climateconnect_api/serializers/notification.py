@@ -30,6 +30,8 @@ class NotificationSerializer(serializers.ModelSerializer):
     idea_supporter = serializers.SerializerMethodField()
     idea_supporter_chat = serializers.SerializerMethodField()
     membership_requester = serializers.SerializerMethodField()
+    membership_request_id = serializers.SerializerMethodField()
+    membership_request_decided_by_name = serializers.SerializerMethodField()
     organization_follower = serializers.SerializerMethodField()
     organization = serializers.SerializerMethodField()
 
@@ -53,6 +55,8 @@ class NotificationSerializer(serializers.ModelSerializer):
             "idea_supporter",
             "idea_supporter_chat",
             "membership_requester",
+            "membership_request_id",
+            "membership_request_decided_by_name",
             "organization_follower",
             "organization",
         )
@@ -178,3 +182,19 @@ class NotificationSerializer(serializers.ModelSerializer):
             requester_user = UserProfile.objects.get(user=obj.membership_request.user)
             serializer = UserProfileStubSerializer(requester_user)
             return serializer.data
+
+    def get_membership_request_id(self, obj):
+        return obj.membership_request_id
+
+    def get_membership_request_decided_by_name(self, obj):
+        # Only the other admins learn who decided, not the requester.
+        if obj.notification_type not in (
+            Notification.PROJECT_JOIN_REQUEST_APPROVED_ADMINS,
+            Notification.PROJECT_JOIN_REQUEST_REJECTED_ADMINS,
+        ):
+            return None
+        decided_by = obj.membership_request and obj.membership_request.decided_by
+        if not decided_by:
+            return None
+        name = f"{decided_by.first_name} {decided_by.last_name}".strip()
+        return name or None

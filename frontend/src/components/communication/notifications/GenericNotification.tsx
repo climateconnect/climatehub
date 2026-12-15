@@ -15,6 +15,7 @@ import UserContext from "../../context/UserContext";
 import { StyledMenuItem } from "./Notification";
 import CloseIcon from "@mui/icons-material/Close";
 import Cookies from "universal-cookie";
+import { navigateTo } from "../../../utils/navigateTo";
 
 const Content = styled("div")({
   display: "flex",
@@ -49,7 +50,13 @@ type Props = {
   notificationIcon?: any;
   avatar?: any;
   notification: any;
+  /** Mark this notification read when it is clicked, before following the link. */
+  markReadOnClick?: boolean;
 };
+
+// Upper limit for waiting on the read call before navigating anyway.
+const MARK_READ_TIMEOUT_MS = 2000;
+
 export default function GenericNotification({
   link,
   primaryText,
@@ -57,6 +64,7 @@ export default function GenericNotification({
   notificationIcon,
   avatar,
   notification,
+  markReadOnClick = false,
 }: Props) {
   const token = new Cookies().get("auth_token");
   const { locale, setNotificationsRead, refreshNotifications, hideNotification } = useContext(
@@ -69,9 +77,36 @@ export default function GenericNotification({
     await refreshNotifications();
   };
 
+  const href = getLocalePrefix(locale) + link;
+
+  const markRead = () =>
+    Promise.race([
+      setNotificationsRead(token, [notification], locale),
+      new Promise((resolve) => setTimeout(resolve, MARK_READ_TIMEOUT_MS)),
+    ]).catch(() => undefined);
+
+  const handleClick = async (event: React.MouseEvent) => {
+    if (!markReadOnClick) return;
+    // Opening in a new tab keeps this page, so the read call can't get lost.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) {
+      void markRead();
+      return;
+    }
+    event.preventDefault();
+    hideNotification(notification.id);
+    // Wait for the read call so leaving the page doesn't cancel it.
+    await markRead();
+    navigateTo(href);
+  };
+
+  const handleAuxClick = (event: React.MouseEvent) => {
+    // Middle click opens a new tab without firing onClick.
+    if (markReadOnClick && event.button === 1) void markRead();
+  };
+
   return (
     <StyledMenuItem>
-      <Link href={getLocalePrefix(locale) + link} underline="none">
+      <Link href={href} underline="none" onClick={handleClick} onAuxClick={handleAuxClick}>
         <Content>
           {avatar ? (
             <ListItemAvatar>

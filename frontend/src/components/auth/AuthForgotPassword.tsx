@@ -28,7 +28,7 @@ type Status = "loading" | "success" | "error";
 
 export default function AuthForgotPassword({ email, onBack, hubUrl }: AuthForgotPasswordProps) {
   const { locale } = useContext(UserContext);
-  const texts = getTexts({ page: "profile", locale, hubName: hubUrl });
+  const texts = getTexts({ page: "profile", locale, hubUrl: hubUrl });
   const [status, setStatus] = useState<Status>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 

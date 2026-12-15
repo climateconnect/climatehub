@@ -1,5 +1,4 @@
 import { Typography } from "@mui/material";
-import cookies from "next-cookies";
 import React, { useContext, useEffect, useState } from "react";
 import { apiRequest, redirect, sendToLogin } from "../../public/lib/apiOperations";
 import getTexts from "../../public/texts/texts";
@@ -8,7 +7,7 @@ import Layout from "../../src/components/layouts/layout";
 
 export async function getServerSideProps(ctx) {
   const uuid = encodeURI(ctx.query.uuid);
-  const { auth_token } = cookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   if (ctx.req && !auth_token) {
     const texts = getTexts({ page: "activate_email", locale: ctx.locale });
     const message = texts.log_in_to_verify_email;

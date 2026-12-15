@@ -7,16 +7,30 @@ import {
   DialogContent,
   DialogContentText,
   DialogTitle,
+  IconButton,
   TextField,
   Typography,
 } from "@mui/material";
 import { styled } from "@mui/material/styles";
+import CloseIcon from "@mui/icons-material/Close";
 
 import getTexts from "../../../public/texts/texts";
 import { codePointLength, toPlainText, truncateCodePoints } from "../../utils/plainText";
 import UserContext from "../context/UserContext";
 
 export const JOIN_REQUEST_MESSAGE_MAX_LENGTH = 500;
+
+// Close icon on the left of the title and one action, as in EventRegistrationModal
+const DialogTitleWithClose = styled(DialogTitle)({
+  display: "flex",
+  alignItems: "center",
+});
+
+const CloseButton = styled(IconButton)(({ theme }) => ({
+  marginLeft: theme.spacing(-1),
+  marginRight: theme.spacing(1),
+  color: theme.palette.grey[500],
+}));
 
 const Counter = styled(Typography)(({ theme }) => ({
   textAlign: "right",
@@ -70,7 +84,12 @@ export default function JoinRequestDialog({ open, onClose, onSend }: Props) {
       maxWidth="sm"
       aria-labelledby="join-request-dialog-title"
     >
-      <DialogTitle id="join-request-dialog-title">{texts.join_request_dialog_title}</DialogTitle>
+      <DialogTitleWithClose>
+        <CloseButton aria-label={texts.close} onClick={handleClose} disabled={sending}>
+          <CloseIcon />
+        </CloseButton>
+        <span id="join-request-dialog-title">{texts.join_request_dialog_title}</span>
+      </DialogTitleWithClose>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>
           {texts.join_request_dialog_explanation}
@@ -92,11 +111,9 @@ export default function JoinRequestDialog({ open, onClose, onSend }: Props) {
         </Counter>
       </DialogContent>
       <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: 2 }}>
-        <Button onClick={handleClose} disabled={sending}>
-          {texts.cancel}
-        </Button>
         <Button
           variant="contained"
+          fullWidth
           sx={{ whiteSpace: "nowrap" }}
           onClick={handleSend}
           disabled={sending}

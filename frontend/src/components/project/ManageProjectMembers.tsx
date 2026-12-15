@@ -1,6 +1,6 @@
 import { Button, Typography } from "@mui/material";
 import { styled } from "@mui/material/styles";
-import React, { useContext, useState } from "react";
+import React, { useContext, useRef, useState } from "react";
 import ROLE_TYPES from "../../../public/data/role_types";
 import { apiRequest, redirect } from "../../../public/lib/apiOperations";
 import { appHref } from "../../../public/lib/appLink";
@@ -57,8 +57,14 @@ export default function ManageProjectMembers({
     setCurrentMembers(newValue);
     if (newUserRoleValue) setUserRole(newUserRoleValue);
   };
+  // the ref blocks a second submit in the same tick, the state disables the button
+  const submitting = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const handleSubmit = (event) => {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
+    setIsSubmitting(true);
     // add hubUrl to the redirect if it exists
     const getRedirectData = (messageKey) => {
       const data: {
@@ -77,6 +83,10 @@ export default function ManageProjectMembers({
     onSubmit()
       .then((ret) => {
         if (ret !== false) redirect("/projects/" + project.url_slug, getRedirectData("success"));
+        else {
+          submitting.current = false;
+          setIsSubmitting(false);
+        }
       })
       .catch((e) => {
         console.log(e);
@@ -87,18 +97,18 @@ export default function ManageProjectMembers({
   const onSubmit = async () => {
     if (!verifyInput()) return false;
     const allChangedMembers = getAllChangedMembers();
-    return Promise.all(
+    // wait for every call before redirecting, so the project page loads the saved state
+    const results = await Promise.allSettled(
       allChangedMembers.map((m) => {
-        if (m.operation === "delete") deleteMember(m, locale);
-        if (m.operation === "update") updateMember(m, locale);
-        if (m.operation === "create") {
-          createMembers(m.team_members, locale);
-        }
-        if (m.operation === "creator_change") {
-          updateCreator(m.new_creator, locale);
-        }
+        if (m.operation === "delete") return deleteMember(m, locale);
+        if (m.operation === "update") return updateMember(m, locale);
+        if (m.operation === "create") return createMembers(m.team_members, locale);
+        if (m.operation === "creator_change") return updateCreator(m.new_creator, locale);
       })
     );
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed.length > 0) throw failed.map((r) => r.reason);
+    return true;
   };
 
   const getAllChangedMembers = () => {
@@ -150,44 +160,40 @@ export default function ManageProjectMembers({
     return member.id === user.id || hasGreaterRole(user_role.role_type, member.role.role_type);
   };
 
-  const deleteMember = (m, locale) => {
+  const deleteMember = (m, locale) =>
     apiRequest({
       method: "delete",
       url: "/api/projects/" + project.url_slug + "/members/" + m.member_id + "/",
       token: token,
       locale: locale,
-    }).catch(console.error);
-  };
+    });
 
-  const updateMember = (m, locale) => {
+  const updateMember = (m, locale) =>
     apiRequest({
       method: "patch",
       url: "/api/projects/" + project.url_slug + "/members/" + m.member_id + "/",
       token: token,
       payload: parseMemberForUpdateRequest(m, project),
       locale: locale,
-    }).catch(console.error);
-  };
+    });
 
-  const createMembers = (team_members, locale) => {
+  const createMembers = (team_members, locale) =>
     apiRequest({
       method: "post",
       url: "/api/projects/" + project.url_slug + "/add_members/",
       token: token,
       payload: parseMembersForCreateRequest(team_members, project),
       locale: locale,
-    }).catch(console.error);
-  };
+    });
 
-  const updateCreator = (new_creator, locale) => {
+  const updateCreator = (new_creator, locale) =>
     apiRequest({
       method: "post",
       url: "/api/projects/" + project.url_slug + "/change_creator/",
       token: token,
       payload: parseMemberForUpdateRequest(new_creator, project),
       locale: locale,
-    }).catch(console.error);
-  };
+    });
   return (
     <>
       <Headline variant="h4">{texts.manage_members_of_project}</Headline>
@@ -211,7 +217,7 @@ export default function ManageProjectMembers({
             >
               {texts.cancel}
             </CancelButton>
-            <SaveButton variant="contained" color="primary" type="submit">
+            <SaveButton variant="contained" color="primary" type="submit" disabled={isSubmitting}>
               {texts.save}
             </SaveButton>
           </Buttons>

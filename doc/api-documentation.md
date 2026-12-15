@@ -291,8 +291,27 @@ ClimateConnect API supports two authentication methods:
 - `POST /api/projects/` - Create project
 - `PUT /api/projects/{slug}/` - Update project
 - `POST /api/send_message/` - Send chat message
-- `GET /api/notifications/` - Your notifications
+- `GET /api/notifications/` - Your notifications (unread only; see *Notification payload* below)
 - Most `POST`, `PUT`, `PATCH`, `DELETE` operations
+
+### Notification payload
+
+`GET /api/notifications/` and `POST /api/set_user_notifications_read/` return notifications with a `notification_type` number (see `Notification.NOTIFICATION_TYPES` in the backend). Join request notifications:
+
+| Type | Meaning | Recipient |
+|---|---|---|
+| 9 | someone wants to join | project admins |
+| 10 | request accepted | requester |
+| 18 | request declined | requester |
+| 19 | request accepted by another admin | other admins |
+| 20 | request declined by another admin | other admins |
+| 21 | requester withdrew the request (in-app only, no email) | all project admins except the requester |
+
+Fields used by these types (all additive, `null` when not applicable):
+- `project.project_type`: the project type object (`type_id`: `project`, `idea` or `event`), on every notification that carries a `project`.
+- `membership_request_id`: id of the join request (types 9, 10, 18, 19, 20, 21).
+- `membership_request_decided_by_name`: full name of the admin who decided, for types 19 and 20 only.
+- `membership_requester`: the requester's profile stub (existing).
 
 ### Checking If Authentication Is Required
 
@@ -431,6 +450,17 @@ The project description uses rich-text HTML stored in `description_html`. The le
 **Translation**: `description_html` is auto-translated via DeepL with `tag_handling=html`. Translations are stored in `ProjectTranslation.description_html_translation` and returned in the `translations` array on the edit endpoint. The 4 000-char stripped limit is not enforced on translations (German text can exceed it).
 
 **Display**: the project detail page renders `description_html` directly via `dangerouslySetInnerHTML`. YouTube iframes are rendered natively by the browser.
+
+#### Organisation About (`about_html`)
+
+Spec: `doc/spec/20261215_0712_issue_2435_organization_about_rich_text.md` (feature toggle `ORGANIZATION_ABOUT_RICH_TEXT`; the backend accepts both inputs regardless of the toggle).
+
+- **Read**: `GET /api/organizations/{slug}/` returns `about` (plain, as before) and `about_html`, both in the requested language: if a translation row for that language exists, its value is returned as-is. With `?edit_view=true` both are returned untranslated, and each entry of `translations` has `about_translation` and `about_html_translation`.
+- **Write**: `POST /api/create_organization/` and `PATCH /api/organizations/{slug}/` accept `about_html`, also inside `translations.<lang>.about_html` (hand-written, with `is_manual_translation: true`). Same allowlist, image rules and 10-image limit as the project description; on create only the user's own images are kept, on edit also images already used in this organisation's About. An empty editor (`<p></p>`, whitespace) is stored as `""`.
+- **Limit**: 8 000 text characters (without markup) and 40 000 raw HTML characters, for the source and hand-written translations (DeepL output is not checked). Over the limit → `400 {"message": "<translated message with length and limit>"}`, nothing saved.
+- **Legacy input**: plain `about` (or `translations.<lang>.about`) without `about_html` is converted to `about_html` with the v2 converter; no limit on this path. If both are sent, `about_html` wins. `about` / `about_translation` keep being stored as sent.
+- **Translation**: `about_html` is translated by DeepL in HTML mode into `about_html_translation`.
+- **Conversion**: `python manage.py migrate_organization_about_to_tiptap [--dry-run] [--deployed-at <ISO datetime>]` converts existing `about` / `about_translation`; it doesn't change `updated_at` and is idempotent.
 
 #### Event Registration (`registration_config`)
 
@@ -943,7 +973,7 @@ When `is_test=true`, the subject is prefixed with `[TEST] ` so the organiser can
 
 #### Project membership requests
 
-- `POST /api/projects/{url_slug}/request_membership/{user_slug}/`: a former member (left or removed) can request to join again. A pending or rejected request still returns 400 "Request already exists to join project".
+- `POST /api/projects/{url_slug}/request_membership/{user_slug}/`: a former member (left or removed) can request to join again. A pending, approved or rejected request still returns 400 "Request already exists to join project". A withdrawn request no longer blocks: a new request row is created and the withdrawn one is kept (#2424).
 - `POST /api/projects/{url_slug}/leave/` and `DELETE /api/projects/{url_slug}/members/{id}/`: the user's approved join request for the project is deleted in the same transaction.
 - Approving a request for a user with an inactive membership reactivates it with role `Member`.
 
@@ -1284,7 +1314,7 @@ A non-2xx response always means the goal was not changed.
 
 ### Rich-text images
 
-Upload of one image for a rich-text field (v1: project description). Spec:
+Upload of one image for a rich-text field (project description, organisation About). Spec:
 `doc/spec/20260708_1302_rich_text_image_support.md`.
 
 | Endpoint | Method | Auth Required | Description |
@@ -1292,7 +1322,7 @@ Upload of one image for a rich-text field (v1: project description). Spec:
 | `/api/rich-text-images/` | POST | Yes | Upload one image (`multipart/form-data`, file part `image`) |
 
 - **No entity in the request.** The image belongs to the uploader and isn't linked anywhere yet. It's linked when
-  the project is saved with the image in its `description_html` (and in any translation).
+  the project or organisation is saved with the image in its `description_html` / `about_html` (and in any translation).
 - **Accepted**: JPEG, PNG, WebP up to 20 MB. Type is detected from the content. Pixel limit: about 110 MP for
   JPEG, 40 MP for PNG/WebP. Location and other metadata are removed from the stored original.
 - **Rate limit**: 20 uploads per user per hour (`429` with `Retry-After`). The first throttled request per user and
@@ -1398,19 +1428,45 @@ Body: `{ "user_availability": <id>, "message": <string> }`
 - The message must be at most 500 characters, otherwise `400` with a `message` error (not truncated).
 - A non-string `message` returns `400`.
 
-A duplicate request returns `400` ("Request already exists to join project"). Success returns `{ "requestId": <id> }`. The message is returned by the endpoints below.
+A duplicate request returns `400` ("Request already exists to join project"): at most one non-withdrawn request per user and project (partial unique index `unique_non_withdrawn_request_per_user_project`), so pending, approved and rejected requests block, withdrawn ones don't. Two concurrent requests create one row; the other gets the same `400`. Success returns `{ "requestId": <id> }`. The message is returned by the endpoints below.
+
+`GET /api/projects/<url_slug>/my_interactions/` (authenticated) returns, among others, `has_requested_to_join` (the caller has a **pending** request for the project) and `open_join_request_id` (id of that pending request or `null`; #2424). Nothing about decided or withdrawn requests is returned.
 
 ### Single join request
 
 `GET /api/projects/<url_slug>/join_requests/<request_id>/` (authenticated)
 
-Response: `{ id, user_profile, message, requested_at, request_status, decided_at, decided_by, is_admin }`
+Response: `{ id, user_profile, message, requested_at, request_status, decided_at, decided_by, response_chat_uuid, is_admin }`
 
-- `request_status`: `pending` | `approved` | `rejected`; `decided_at` is the approval/rejection time or `null`; `message` is `""` if none (plain text, returned as stored).
+- `request_status`: `pending` | `approved` | `rejected` | `withdrawn`; `decided_at` is the time the request left pending (approval, rejection or withdrawal) or `null`; `message` is `""` if none (plain text, returned as stored).
 - Project admins (active members with role type All or ReadWrite; inactive members are treated like any other user) get the full payload including `decided_by` (profile stub or `null`).
-- The requesting user can read their own request; `decided_by` is **omitted** from their response.
+- The requesting user can read their own request; `decided_by` is **omitted** from their response. `response_chat_uuid` (chat UUID or `null`, issue #2311) is likewise admin-only.
 - Anyone else: `403` (`401` if not authenticated). `404` if the project/request doesn't exist or the request belongs to another project or an organization.
 
-`GET /api/projects/<url_slug>/requesters/` (admins) lists open requests, newest first, now with `message` and `requested_at` in addition to `id` and `user_profile`.
+`GET /api/projects/<url_slug>/requesters/` (admins) lists open (status pending) requests, newest first, now with `message` and `requested_at` in addition to `id` and `user_profile`.
 
-`POST .../request_membership/<approve|reject>/<request_id>/` returns `409` if the request was already decided (the decision is not overwritten).
+`POST .../request_membership/<approve|reject>/<request_id>/` returns `409` if the request was already decided or withdrawn (the decision is not overwritten).
+
+### Withdraw a join request (issue #2424)
+
+`POST /api/projects/<url_slug>/request_membership/<request_id>/withdraw/` (authenticated; only the requester). Does not read the feature toggle.
+
+Checks, in this order: `401` not authenticated; `404` unknown request, or it belongs to another project or an organization; `403` the caller is not the requester (project admins too); then, with the request locked, `409 {"message": "Request has already been decided"}` if it is not pending (approved, rejected or already withdrawn). Success: `200 {"message": "Operation succeeded"}`.
+
+In one transaction: status `withdrawn`, `withdrawn_at` set (`decided_by` stays empty), all admins' type 9 notifications for the request deleted, one type 21 notification for every project admin except the requester. No email, no notification to the requester. No response contains `decided_by` or the deciding admin's identity. Respond (chat) keeps working on a withdrawn request; approve / reject return `409`.
+
+### Respond to a join request (issue #2311)
+
+`POST /api/projects/<url_slug>/request_membership/<request_id>/respond/` (project admins: role `ALL_TYPE`/`READ_WRITE_TYPE`)
+
+Gets or creates the one shared group chat ("Join request for <project>") between the requester and all project admins; stored in `MembershipRequests.response_chat`. On creation the requester's message becomes the first message (sender = requester, `origin_type="membership_request"`). If the request has no message, the chat starts empty and the first message sent in it (by anyone) gets that origin instead. If the chat exists, the caller is (re-)added as participant.
+
+- `200 {"chat_uuid": "<uuid>", "created": true|false}`
+- `403` not an admin, or chat-start rate limit hit (only when a new chat must be created; body `{"message": ...}`)
+- `404` request does not belong to the project
+
+The list of join requesters (`ProjectRequesterSerializer`) additionally returns `response_chat_uuid` (string or `null`).
+
+`GET /api/chat/origin/membership_request/<request_id>/` (chat participants and project/organization admins, else `403`) returns `{"project_name", "project_url_slug", "request_status"}`.
+
+Sending a chat message with `origin_membership_request_id` is accepted only in the request's `response_chat` by one of its active participants.

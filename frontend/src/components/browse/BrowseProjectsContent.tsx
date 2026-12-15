@@ -14,18 +14,18 @@ type Props = {
 };
 
 export default function BrowseProjectsContent(props: Props) {
-  const { hubUrl } = useContext(HubContext);
+  const { hubUrl, browseHubSlug, subHubSegment } = useContext(HubContext);
   const { filters } = useContext(FilterContext);
 
   // The events band uses `useUpcomingEvents`, which must be called
   // unconditionally at the top level. It re-derives internally when
-  // `filters` or `hubUrl` change, so we don't need to wrap it in a callback.
+  // `filters` or `browseHubSlug` change, so we don't need to wrap it in a callback.
   const {
     visibleEvents,
     featuredProjects,
     bandEventSlugs,
     shouldRenderUpcomingBand,
-  } = useUpcomingEvents(filters, hubUrl);
+  } = useUpcomingEvents(filters, browseHubSlug);
 
   return (
     <BrowseContentBase
@@ -36,14 +36,18 @@ export default function BrowseProjectsContent(props: Props) {
       belowFilterContent={
         shouldRenderUpcomingBand ? (
           <Suspense fallback={null}>
-            <UpcomingEventsGroup events={visibleEvents} hubUrl={hubUrl} />
+            <UpcomingEventsGroup
+              events={visibleEvents}
+              hubUrl={hubUrl}
+              subHubSegment={subHubSegment}
+            />
           </Suspense>
         ) : null
       }
       renderItems={({ items, hasMore, isFetchingMoreData, handleLoadMoreData }) => (
         <ProjectPreviews
           hasMore={hasMore}
-          loadFunc={() => handleLoadMoreData(hubUrl)}
+          loadFunc={() => handleLoadMoreData(browseHubSlug)}
           parentHandlesGridItems
           projects={items.filter((p: any) => !bandEventSlugs.has(p.url_slug))}
           featuredProjects={featuredProjects}

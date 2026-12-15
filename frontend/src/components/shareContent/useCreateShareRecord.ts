@@ -9,7 +9,7 @@ import { SHARE_OPTIONS } from "./shareOptions";
 export default function useCreateShareRecord(apiEndpoint: string) {
   const { locale } = useContext(UserContext);
   const cookies = new Cookies();
-  const token = cookies.get("token");
+  const token = cookies.get("auth_token");
   const [linkShared, setLinkShared] = useState(false);
 
   const createShareRecord = (sharedVia: number) => {

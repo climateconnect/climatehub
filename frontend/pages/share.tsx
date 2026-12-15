@@ -1,4 +1,3 @@
-import NextCookies from "next-cookies";
 import React, { useContext, useState } from "react";
 import Cookies from "universal-cookie";
 import { apiRequest, sendToLogin } from "../public/lib/apiOperations";
@@ -18,7 +17,7 @@ import { getFeatureTogglesFromRequest } from "../src/hooks/featureToggles";
 export async function getServerSideProps(ctx) {
   const hubUrl = ctx.query.hub;
 
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   if (ctx.req && !auth_token) {
     const texts = getTexts({ page: "project", locale: ctx.locale });
     const message = texts.please_log_in_or_sign_up_to_share_a_project;

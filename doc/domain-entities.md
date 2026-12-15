@@ -157,13 +157,13 @@ This document provides comprehensive documentation of the main domain entities i
 
 ### RichTextImage & RichTextImageUsage
 
-**Summary**: Images uploaded into rich-text fields (v1: the project description) and where they are used.
+**Summary**: Images uploaded into rich-text fields (project description, organisation About) and where they are used.
 
-**Description**: `RichTextImage` is one uploaded image, owned by the user who uploaded it. It keeps the original (metadata such as GPS removed, otherwise unchanged; never linked publicly), its 600 and 1200 px WebP `variants` (storage names and real sizes, JSON list), the upright `width`/`height`, `file_size`, `format` (`jpeg`/`png`/`webp`) and `created_at`. `RichTextImageUsage` records one place where an image is used: one nullable foreign key per entity type (v1: `project`, exactly one set) plus the rich-text `field` (v1: `project_description`). One usage row covers all language versions. Usages are synced from the saved HTML (`data-image-id` attributes) on every project create/edit. Spec: `doc/spec/20260708_1302_rich_text_image_support.md`.
+**Description**: `RichTextImage` is one uploaded image, owned by the user who uploaded it. It keeps the original (metadata such as GPS removed, otherwise unchanged; never linked publicly), its 600 and 1200 px WebP `variants` (storage names and real sizes, JSON list), the upright `width`/`height`, `file_size`, `format` (`jpeg`/`png`/`webp`) and `created_at`. `RichTextImageUsage` records one place where an image is used: one nullable foreign key per entity type (`project` or `organization`, exactly one set, enforced by a check constraint) plus the rich-text `field` (`project_description`, `organization_about`). One usage row covers all language versions. Usages are synced from the saved HTML (`data-image-id` attributes) on every project or organisation create/edit. Spec: `doc/spec/20260708_1302_rich_text_image_support.md`.
 
 **Relationships**:
 - **RichTextImage**: ForeignKey to `User` (`owner`, SET_NULL). Deleting a user deletes their unused images; used ones are kept with the owner cleared.
-- **RichTextImageUsage**: ForeignKey to `RichTextImage` (CASCADE) and `Project` (CASCADE: deleting a project unlinks its images, it doesn't delete them). Unique per (image, project, field).
+- **RichTextImageUsage**: ForeignKey to `RichTextImage` (CASCADE), `Project` and `Organization` (both CASCADE: deleting the entity unlinks its images, it doesn't delete them). Unique per (image, project, field) and per (image, organization, field).
 
 ---
 
@@ -178,7 +178,9 @@ This document provides comprehensive documentation of the main domain entities i
 **Relationships**:
 - **ForeignKey**: `Self` (parent_organization - hierarchical structure), `Location`, `Language`
 - **ManyToMany**: `Hub` (hubs and related_hubs - primary and followed hubs)
-- **Referenced by**: `OrganizationTranslation`, `OrganizationMember`, `OrganizationTagging`, `OrganizationSectorMapping`, `OrganizationFollower`, `ProjectParents`, `ProjectCollaborators`, `HubSupporter`, `Idea`, `ContentShares`
+- **Referenced by**: `OrganizationTranslation`, `OrganizationMember`, `OrganizationTagging`, `OrganizationSectorMapping`, `OrganizationFollower`, `ProjectParents`, `ProjectCollaborators`, `HubSupporter`, `Idea`, `ContentShares`, `RichTextImageUsage`
+
+**Rich-text About**: `about_html` (nullable text) holds the About section as sanitised Tiptap HTML (limit 8 000 text / 40 000 HTML characters); `OrganizationTranslation.about_html_translation` holds its translations. The plain `about` / `about_translation` stay until the toggle `ORGANIZATION_ABOUT_RICH_TEXT` is removed.
 
 **Image fields**:
 - `image`, `thumbnail_image`, `background_image` — the stored originals, as uploaded.
@@ -285,7 +287,7 @@ This document provides comprehensive documentation of the main domain entities i
 **Description**: Handles the workflow for users requesting to join projects or organizations. Tracks request status (pending, approved, rejected), proposed availability commitment, and optional introduction message (`message`: optional plain user text, capped at 500 characters at the API level while the column allows 4096). Used to manage team growth and vet new members.
 
 **Relationships**:
-- **ForeignKey**: `User`, `User` (`decided_by`, nullable: admin who approved/rejected), `Project` (nullable), `Organization` (nullable), `Availability`
+- **ForeignKey**: `User`, `User` (`decided_by`, nullable: admin who approved/rejected), `MessageParticipants` (`response_chat`, nullable, `SET_NULL`: shared group chat between requester and project admins, started via "Respond"; related name `membership_requests`), `Project` (nullable), `Organization` (nullable), `Availability`
 - **Exposed via API**: `message` and `decided_by` are returned by `GET /api/projects/<slug>/join_requests/<id>/` (`decided_by` for admins only).
 - **Referenced by**: `Notification` (notifies admins of requests)
 
@@ -648,7 +650,7 @@ Re-registered — cancelled_at reset to NULL, cancelled_by reset to NULL (row re
 | `content` | TextField | Message body (plain text) |
 | `sender` | ForeignKey → `User` | Author of the message |
 | `sent_at` | DateTimeField (nullable) | When the message was sent |
-| `origin_type` | CharField (max 32) | Context tag for system-originated messages. `""` (default) = no context; `"event_registration"` = generated by event-registration cancellation; `"project"` = sent from a project/idea/event contact drawer (issue #2296); `"organization"` = sent from an organization page (issue #2327); `"hub"` reserved for future use. Server-set only (validated from a client-supplied `origin_project_url_slug` or `origin_organization_url_slug`; at most one per message) |
+| `origin_type` | CharField (max 32) | Context tag for system-originated messages. `""` (default) = no context; `"event_registration"` = generated by event-registration cancellation; `"project"` = sent from a project/idea/event contact drawer (issue #2296); `"organization"` = sent from an organization page (issue #2327); `"membership_request"` = seed message of a join-request response chat (or, if the request had no message, the first message sent in that chat), `origin_id` = `MembershipRequests.id` (issue #2311; validated from `origin_membership_request_id` only for the request's `response_chat`); `"hub"` reserved for future use. Server-set only (validated from a client-supplied `origin_project_url_slug` or `origin_organization_url_slug`; at most one per message) |
 | `origin_id` | PositiveIntegerField (nullable) | PK of the origin entity identified by `origin_type`. Server-set only |
 
 **Relationships**:
@@ -1087,3 +1089,4 @@ This architecture supports a comprehensive climate action platform with social n
 - **2026-07-02**: Added `description_html` field to `Project` (TextField, nullable) and `description_html_translation` to `ProjectTranslation` (TextField, nullable). Project descriptions now use rich-text HTML produced by a Tiptap editor, supporting bold, italic, lists, links, blockquotes, and YouTube embeds. The legacy `description` field is kept (read-only) for backwards compatibility. ICS calendar attachments use `short_description` (plain text) instead of the HTML description. Updated `Project` entity documentation with key fields and rich-text feature.
 - **2026-09-07**: Removed section 7 (Climate Match Entities) and the `climate_match` app — `Question`, `Answer`, `AnswerMetaData`, `UserQuestionAnswer` and their translation models are deleted along with their 8 tables (`organization/0146_remove_climatematch`). Sections 8–11 renumbered to 7–10. `OrganizationTags.show_in_climatematch` removed. Hub relationship list and ER summary updated.
 - **2026-11-19**: Added `RichTextImage` and `RichTextImageUsage` (climateconnect_api) for images in the project description editor. Ownership on the user level, usage table synced from the stored HTML.
+- **2026-12-15**: Added `Organization.about_html` and `OrganizationTranslation.about_html_translation` (#2435). `RichTextImageUsage` got an `organization` FK, the field choice `organization_about` and an "exactly one entity" check constraint.

@@ -34,6 +34,11 @@ const openDialog = () => fireEvent.click(screen.getByRole("button", { name: /joi
 describe("JoinButton with confirmation toggle on", () => {
   beforeEach(() => setToggle(true));
 
+  it("is labelled 'Join team'", () => {
+    renderButton(jest.fn());
+    expect(screen.getByRole("button", { name: "Join" })).toBeInTheDocument();
+  });
+
   it("opens the dialog on click and sends nothing", () => {
     const handler = jest.fn();
     renderButton(handler);
@@ -42,12 +47,20 @@ describe("JoinButton with confirmation toggle on", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it("Cancel sends nothing and discards the draft", async () => {
+  it("has a close icon and one action, no Cancel button", () => {
+    renderButton(jest.fn());
+    openDialog();
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send join request" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  });
+
+  it("closing sends nothing and discards the draft", async () => {
     const handler = jest.fn();
     renderButton(handler);
     openDialog();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "draft" } });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(handler).not.toHaveBeenCalled();
     openDialog();

@@ -215,6 +215,13 @@ class MembershipRequests(models.Model):
         default=None,
         null=True,
     )
+    withdrawn_at = models.DateTimeField(
+        help_text="Time the requester withdrew the request",
+        verbose_name="Withdrawn at",
+        default=None,
+        null=True,
+        blank=True,
+    )
 
     message = models.TextField(
         help_text="Message associated with the request",
@@ -240,8 +247,27 @@ class MembershipRequests(models.Model):
         related_name="decided_membership_requests",
     )
 
+    response_chat = models.ForeignKey(
+        "chat_messages.MessageParticipants",
+        verbose_name="Response chat",
+        help_text="Group chat between the requester and the admins started in response to this request (null until an admin responds)",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        default=None,
+        related_name="membership_requests",
+    )
+
     class Meta:
-        unique_together = ("user", "target_project")
+        constraints = [
+            # At most one non-withdrawn request per user and project. Withdrawn
+            # requests are kept as history, so a user may have several of them.
+            models.UniqueConstraint(
+                fields=["user", "target_project"],
+                condition=~models.Q(request_status=RequestStatus.WITHDRAWN.value),
+                name="unique_non_withdrawn_request_per_user_project",
+            ),
+        ]
         verbose_name = "Membership Request"
         verbose_name_plural = "Membership Requests"
 

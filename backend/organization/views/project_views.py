@@ -1,5 +1,4 @@
 import logging
-import re
 import traceback
 import zoneinfo
 from datetime import datetime
@@ -36,6 +35,10 @@ from climateconnect_api.models import (
 from climateconnect_api.models.language import Language
 from climateconnect_api.tasks import calculate_project_rankings
 from climateconnect_api.utility.content_shares import save_content_shared
+from climateconnect_api.utility.rich_text import (
+    PROJECT_DESCRIPTION_LIMIT,
+    check_rich_text_length,
+)
 from climateconnect_api.utility.rich_text_image_html import (
     RichTextImageHtmlError,
     resolve_rich_text_images,
@@ -108,19 +111,23 @@ from organization.serializers.project import (
     ProjectStubSerializer,
 )
 from organization.serializers.project_types import ProjectTypesSerializer
-from organization.utility import MembershipTarget
+from organization.utility import MembershipTarget, RequestStatus
 from organization.utility.cache import generate_project_ranking_cache_key
 from organization.utility.follow import (
     get_list_of_project_followers,
     set_user_following_project,
 )
 from organization.utility.notification import (
+    clear_project_join_request_notifications,
     create_comment_mention_notification,
     create_organization_project_published_notification,
     create_project_comment_notification,
     create_project_comment_reply_notification,
     create_project_join_request_approval_notification,
     create_project_join_request_notification,
+    create_project_join_request_outcome_admin_notification,
+    create_project_join_request_rejection_notification,
+    create_project_join_request_withdrawn_admin_notification,
     create_project_like_notification,
     get_mentions,
 )
@@ -137,9 +144,12 @@ from organization.utility.project import (
 )
 from organization.utility.requests import (
     MEMBERSHIP_REQUEST_MESSAGE_MAX_LENGTH,
+    ChatRateLimitExceeded,
     MembershipRequestsManager,
+    start_response_chat,
     is_plain_text,
     remove_approved_membership_request,
+    remove_membership_requests,
 )
 from organization.utility.sector import (
     create_context_for_hub_specific_sector,
@@ -708,15 +718,6 @@ class ListUpcomingEventsView(APIView):
             return None
 
 
-def _check_description_html_length(raw):
-    """Return an error message if a description is too long, else None."""
-    if len(raw) > 20000:
-        return "Description HTML is too long (max 20000 characters)."
-    if len(re.sub(r"<[^>]+>", "", raw)) > 4000:
-        return "Your description text is too long (max 4000 characters). Please shorten it."
-    return None
-
-
 def _resolve_translated_descriptions(request, project):
     """Resolve the images in every description_html of request.data["translations"].
 
@@ -729,7 +730,9 @@ def _resolve_translated_descriptions(request, project):
     for texts in translations.values():
         if not isinstance(texts, dict) or not texts.get("description_html"):
             continue
-        error = _check_description_html_length(texts["description_html"])
+        error = check_rich_text_length(
+            texts["description_html"], PROJECT_DESCRIPTION_LIMIT
+        )
         if error:
             return error
         try:
@@ -791,7 +794,7 @@ class CreateProjectView(APIView):
             "name": 1024,
             "short_description": 280,
             "description": 4800,
-            "description_html": 20000,
+            "description_html": PROJECT_DESCRIPTION_LIMIT.max_html,
             "website": 256,
             "additional_loc_info": 256,
         }
@@ -806,15 +809,13 @@ class CreateProjectView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+        # The HTML limit is covered by max_chars above (with its own message).
         if "description_html" in request.data:
-            stripped = re.sub(r"<[^>]+>", "", request.data["description_html"])
-            if len(stripped) > 4000:
-                return Response(
-                    {
-                        "message": "Your description text is too long (max 4000 characters). Please shorten it."
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            error = check_rich_text_length(
+                request.data["description_html"], PROJECT_DESCRIPTION_LIMIT
+            )
+            if error:
+                return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
 
         # --- registration_config pre-creation validation ---
         # Run before the status check so invalid data is rejected early.
@@ -1127,7 +1128,7 @@ class ProjectAPIView(APIView):
 
         if "description_html" in request.data:
             raw = request.data["description_html"]
-            error = _check_description_html_length(raw)
+            error = check_rich_text_length(raw, PROJECT_DESCRIPTION_LIMIT)
             if error:
                 return Response({"message": error}, status=status.HTTP_400_BAD_REQUEST)
             try:
@@ -1406,33 +1407,36 @@ class AddProjectMembersView(APIView):
                 )
                 continue
             user_role = roles.filter(id=int(member["permission_type_id"])).first()
-            if user and not (user_inactive):
-                new_member = ProjectMember.objects.create(
-                    project=project,
-                    user=user,
-                    role=user_role,
-                    role_in_project=member["role_in_project"],
-                )
-                if "availability" in member.keys():
-                    try:
-                        user_availability = Availability.objects.filter(
-                            id=int(member["availability"])
-                        ).first()
-                        new_member.availability = user_availability
-                        new_member.save()
-                    except Availability.DoesNotExist:
-                        raise NotFound(
-                            detail="Availability not found.",
-                            code=status.HTTP_404_NOT_FOUND,
-                        )
-                logger.info("Project member created for user {}".format(user.id))
-            elif user and user_inactive:
-                record = ProjectMember.objects.get(project=project, user=user)
-                record.is_active = True
-                record.save()
-                logger.info("Project member reactivated for user {}".format(user.id))
-
-                logger.info("Project member created for user {}".format(user.id))
+            # a direct add overrides any join request, so both happen together
+            with transaction.atomic():
+                if user and not (user_inactive):
+                    new_member = ProjectMember.objects.create(
+                        project=project,
+                        user=user,
+                        role=user_role,
+                        role_in_project=member["role_in_project"],
+                    )
+                    if "availability" in member.keys():
+                        try:
+                            user_availability = Availability.objects.filter(
+                                id=int(member["availability"])
+                            ).first()
+                            new_member.availability = user_availability
+                            new_member.save()
+                        except Availability.DoesNotExist:
+                            raise NotFound(
+                                detail="Availability not found.",
+                                code=status.HTTP_404_NOT_FOUND,
+                            )
+                    logger.info("Project member created for user {}".format(user.id))
+                elif user and user_inactive:
+                    record = ProjectMember.objects.get(project=project, user=user)
+                    record.is_active = True
+                    record.save()
+                    logger.info(
+                        "Project member reactivated for user {}".format(user.id)
+                    )
+                remove_membership_requests(user, project)
 
         return Response(
             {"message": "Member added to the project"}, status=status.HTTP_201_CREATED
@@ -1505,14 +1509,17 @@ class ChangeProjectCreator(APIView):
             new_creator.save()
         else:
             # create new creator profile and update old creator profile
-            new_creator = ProjectMember.objects.create(
-                role=roles.filter(role_type=Role.ALL_TYPE)[0],
-                project=project,
-                user=new_creator_user,
-            )
-            if "role_in_project" in request.data:
-                new_creator.role_in_project = request.data["role_in_project"]
-            new_creator.save()
+            # a direct add overrides any join request, so both happen together
+            with transaction.atomic():
+                new_creator = ProjectMember.objects.create(
+                    role=roles.filter(role_type=Role.ALL_TYPE)[0],
+                    project=project,
+                    user=new_creator_user,
+                )
+                if "role_in_project" in request.data:
+                    new_creator.role_in_project = request.data["role_in_project"]
+                new_creator.save()
+                remove_membership_requests(new_creator_user, project)
         old_creator = ProjectMember.objects.filter(user=request.user, project=project)[
             0
         ]
@@ -1621,12 +1628,16 @@ class GetUserInteractionsWithProjectView(APIView):
             user=request.user, project=project
         ).exists()
 
-        has_open_membership_request = MembershipRequests.objects.filter(
-            target_project=project,
-            rejected_at=None,
-            approved_at=None,
-            user=self.request.user,
-        ).exists()
+        # The constraint allows at most one pending request per user and project.
+        open_join_request_id = (
+            MembershipRequests.objects.filter(
+                target_project=project,
+                request_status=RequestStatus.PENDING.value,
+                user=self.request.user,
+            )
+            .values_list("id", flat=True)
+            .first()
+        )
 
         is_registered = False
         has_attended = False
@@ -1659,7 +1670,8 @@ class GetUserInteractionsWithProjectView(APIView):
             {
                 "liking": is_liking,
                 "following": is_following,
-                "has_requested_to_join": has_open_membership_request,
+                "has_requested_to_join": open_join_request_id is not None,
+                "open_join_request_id": open_join_request_id,
                 "is_registered": is_registered,
                 "has_attended": has_attended,
                 "admin_cancelled": admin_cancelled,
@@ -1830,13 +1842,16 @@ class ListProjectRequestersView(ListAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Only show requests that are currently open, as
-        # in they haven't been approved nor rejected.
-        open_membership_requests = MembershipRequests.objects.filter(
-            target_project=project,
-            rejected_at=None,
-            approved_at=None,
-        ).order_by("-requested_at")
+        # Only show requests that are currently open (pending), i.e. not
+        # approved, rejected or withdrawn.
+        open_membership_requests = (
+            MembershipRequests.objects.filter(
+                target_project=project,
+                request_status=RequestStatus.PENDING.value,
+            )
+            .select_related("response_chat")
+            .order_by("-requested_at")
+        )
 
         print(
             f"Total number of OPEN membership requests for this project: {len(open_membership_requests)}"
@@ -2084,20 +2099,46 @@ class ManageJoinProjectView(RetrieveUpdateDestroyAPIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            if request_action == "approve":
-                request_manager.approve_request(decided_by=request.user)
-                create_project_join_request_approval_notification(request_id=request_id)
-            elif request_action == "reject":
-                request_manager.reject_request(decided_by=request.user)
-            else:
+            if request_action not in ("approve", "reject"):
                 raise NotImplementedError(
                     f"membership request action <{request_action}> is not implemented"
                 )
+            with transaction.atomic():
+                # Lock the request and check again: another admin may have
+                # decided it since the check above.
+                locked_request = MembershipRequests.objects.select_for_update().get(
+                    id=request_manager.membership_request.id
+                )
+                if locked_request.request_status != RequestStatus.PENDING.value:
+                    return Response(
+                        {"message": "Request has already been decided"},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                request_manager.membership_request = locked_request
+
+                approved = request_action == "approve"
+                if approved:
+                    request_manager.approve_request(decided_by=request.user)
+                    create_project_join_request_approval_notification(
+                        request_id=request_id
+                    )
+                else:
+                    request_manager.reject_request(decided_by=request.user)
+                    create_project_join_request_rejection_notification(
+                        request_id=request_id
+                    )
+                create_project_join_request_outcome_admin_notification(
+                    request_id=request_id, approved=approved
+                )
+                clear_project_join_request_notifications(request_id=request_id)
 
             return Response(
                 data={"message": "Operation succeeded"}, status=status.HTTP_200_OK
             )
         except Exception:
+            logger.exception(
+                "Deciding join request %s (%s) failed", request_id, request_action
+            )
             return Response(
                 {"message": f"Internal Server Error"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -2106,6 +2147,90 @@ class ManageJoinProjectView(RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         membership_requests = MembershipRequests.objects.all()
         return membership_requests
+
+
+class RespondToJoinRequestView(APIView):
+    """Start (or open) the shared group chat between a join requester and the project admins."""
+
+    permission_classes = [IsAuthenticated, ReadWriteSensibleProjectDataPermission]
+
+    def post(self, request, url_slug, request_id):
+        membership_request = MembershipRequests.objects.filter(
+            id=request_id,
+            target_project__url_slug=url_slug,
+            target_membership_type=MembershipTarget.PROJECT.value,
+        ).first()
+        if membership_request is None:
+            return Response(
+                {"message": "Request Does Not Exist"}, status=status.HTTP_404_NOT_FOUND
+            )
+        try:
+            chat, created = start_response_chat(membership_request.id, request.user)
+        except ChatRateLimitExceeded as e:
+            return Response({"message": str(e)}, status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            {"chat_uuid": str(chat.chat_uuid), "created": created},
+            status=status.HTTP_200_OK,
+        )
+
+
+class WithdrawJoinRequestView(APIView):
+    """Lets the requester withdraw their own pending join request to a project."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, url_slug, request_id):
+        membership_request = MembershipRequests.objects.filter(
+            id=request_id,
+            target_project__url_slug=url_slug,
+            target_membership_type=MembershipTarget.PROJECT.value,
+        ).first()
+        if membership_request is None:
+            return Response(
+                {"message": "Request Does Not Exist"}, status=status.HTTP_404_NOT_FOUND
+            )
+        # Ownership before status, so others can't probe someone else's request.
+        if membership_request.user_id != request.user.id:
+            return Response(
+                {"message": "Only the requester can withdraw a join request"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        try:
+            with transaction.atomic():
+                # Same lock and re-check as deciding the request: first action wins.
+                try:
+                    locked_request = MembershipRequests.objects.select_for_update(
+                        of=("self",)
+                    ).get(id=membership_request.id)
+                except MembershipRequests.DoesNotExist:
+                    # deleted meanwhile, e.g. by an admin adding the user directly
+                    return Response(
+                        {"message": "Request Does Not Exist"},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+                if locked_request.request_status != RequestStatus.PENDING.value:
+                    return Response(
+                        {"message": "Request has already been decided"},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                locked_request.request_status = RequestStatus.WITHDRAWN.value
+                locked_request.withdrawn_at = timezone.now()
+                locked_request.save(update_fields=["request_status", "withdrawn_at"])
+                clear_project_join_request_notifications(request_id=locked_request.id)
+                create_project_join_request_withdrawn_admin_notification(
+                    request_id=locked_request.id
+                )
+        except Exception:
+            logger.exception("Withdrawing join request %s failed", request_id)
+            return Response(
+                {"message": "Internal Server Error"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        return Response(
+            data={"message": "Operation succeeded"}, status=status.HTTP_200_OK
+        )
 
 
 class SetProjectSharedView(APIView):

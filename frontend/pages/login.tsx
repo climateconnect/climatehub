@@ -71,7 +71,7 @@ export default function Login({ hubThemeData, hubSlug }: LoginProps) {
   const texts = getTexts({
     page: "profile",
     locale: locale || "en",
-    hubName: hubSlug || undefined,
+    hubUrl: hubSlug || undefined,
   });
 
   // Step state machine — no URL change on transition

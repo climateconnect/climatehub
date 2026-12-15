@@ -131,15 +131,25 @@ const userContextValue = {
   ReactGA: undefined,
 };
 
+const mockShowFeedbackMessage = jest.fn();
+
 function renderProjectPage({
   project = makeProject(),
   user = me,
   isLoading = false,
-}: { project?: any; user?: any; isLoading?: boolean } = {}) {
+  notifications = [],
+  onMembersRefreshed = jest.fn(),
+}: {
+  project?: any;
+  user?: any;
+  isLoading?: boolean;
+  notifications?: any[];
+  onMembersRefreshed?: () => any;
+} = {}) {
   return render(
     <ThemeProvider theme={theme}>
-      <UserContext.Provider value={{ ...userContextValue, user, isLoading } as any}>
-        <FeedbackContext.Provider value={{ showFeedbackMessage: jest.fn() }}>
+      <UserContext.Provider value={{ ...userContextValue, user, isLoading, notifications } as any}>
+        <FeedbackContext.Provider value={{ showFeedbackMessage: mockShowFeedbackMessage }}>
           <ProjectPageRoot
             project={project}
             setMessage={jest.fn()}
@@ -165,7 +175,7 @@ function renderProjectPage({
             isRegistered={false}
             hasAttended={false}
             adminCancelled={false}
-            onMembersRefreshed={jest.fn()}
+            onMembersRefreshed={onMembersRefreshed}
           />
         </FeedbackContext.Provider>
       </UserContext.Provider>
@@ -356,5 +366,84 @@ describe("ProjectPageRoot show_join_requests link", () => {
 
     await waitFor(() => expect(teamTab()).toHaveAttribute("aria-selected", "true"));
     expect(lastProjectContentProps().showRequesters).toBe(false);
+  });
+
+  describe("marking the 'wants to join' notifications read", () => {
+    // Type 9 = join_project_request
+    const wantsToJoin = {
+      id: 7,
+      notification_type: 9,
+      membership_request_id: 3,
+      project: { url_slug: "test-project" },
+    };
+
+    beforeEach(() => userContextValue.setNotificationsRead.mockClear());
+
+    it("leaves them unread when the toggle is on", async () => {
+      mockToggles = { joinRequests: true, isLoading: false };
+      setWindowUrl("/projects/test-project?show_join_requests=true");
+      renderProjectPage({ notifications: [wantsToJoin] });
+
+      await waitFor(() => expect(teamTab()).toHaveAttribute("aria-selected", "true"));
+      act(() => lastProjectContentProps().toggleShowRequests());
+      expect(userContextValue.setNotificationsRead).not.toHaveBeenCalled();
+    });
+
+    it("marks them read with the legacy modal when the toggle is off", async () => {
+      setWindowUrl("/projects/test-project?show_join_requests=true");
+      renderProjectPage({ notifications: [wantsToJoin] });
+
+      await waitFor(() => expect(userContextValue.setNotificationsRead).toHaveBeenCalled());
+      expect(userContextValue.setNotificationsRead.mock.calls[0][1]).toEqual([wantsToJoin]);
+    });
+  });
+});
+
+describe("ProjectPageRoot leaving the team", () => {
+  const lastProjectContentProps = () =>
+    mockProjectContent.mock.calls[mockProjectContent.mock.calls.length - 1][0];
+  const member = { ...me, permission: ROLE_TYPES.read_only_type };
+
+  const leave = async (onMembersRefreshed = jest.fn(), leaveResult?: Promise<any>) => {
+    mockShowFeedbackMessage.mockClear();
+    mockRedirect.mockClear();
+    mockApiRequest.mockImplementation(({ url }: any) =>
+      url === "/api/projects/test-project/leave/"
+        ? leaveResult ?? Promise.resolve({ status: 200, data: {} })
+        : Promise.resolve({ data: {} })
+    );
+    renderProjectPage({ project: makeProject({ team: [creator, member] }), onMembersRefreshed });
+    act(() => lastProjectContentProps().leaveProject());
+    expect(await screen.findByText("Leave team?")).toBeInTheDocument();
+    expect(
+      screen.getByText("Are you sure you want to leave this project team?")
+    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(mockShowFeedbackMessage).toHaveBeenCalled());
+  };
+
+  it("shows the success in the snackbar and reloads the team in place", async () => {
+    window.location.hash = "#team";
+    const onMembersRefreshed = jest.fn().mockResolvedValue(undefined);
+    await leave(onMembersRefreshed);
+    expect(mockShowFeedbackMessage).toHaveBeenCalledWith({
+      message: "You have left the project team.",
+      success: true,
+    });
+    await waitFor(() => expect(onMembersRefreshed).toHaveBeenCalled());
+    // no navigation, so the user stays on the tab and no ?message ends up in the URL
+    expect(mockRedirect).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe("#team");
+    expect(window.location.search).toBe("");
+  });
+
+  it("shows the backend error in the snackbar", async () => {
+    const onMembersRefreshed = jest.fn();
+    await leave(
+      onMembersRefreshed,
+      Promise.reject({ response: { status: 400, data: { message: "Nope" } } })
+    );
+    expect(mockShowFeedbackMessage).toHaveBeenCalledWith({ message: "Nope", error: true });
+    expect(onMembersRefreshed).not.toHaveBeenCalled();
   });
 });

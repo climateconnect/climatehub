@@ -1,6 +1,5 @@
 import { Typography } from "@mui/material";
 import { styled } from "@mui/material/styles";
-import NextCookies from "next-cookies";
 import { useRouter } from "next/router";
 import React, { useContext, useRef, useState } from "react";
 import Cookies from "universal-cookie";
@@ -18,6 +17,11 @@ import getTexts from "../public/texts/texts";
 import UserContext from "../src/components/context/UserContext";
 import LoginNudge from "../src/components/general/LoginNudge";
 import TranslateTexts from "../src/components/general/TranslateTexts";
+import { useFeatureToggles } from "../src/components/featureToggle";
+import {
+  getAboutTextToTranslate,
+  ORGANIZATION_ABOUT_RICH_TEXT_TOGGLE,
+} from "../public/lib/organizationAbout";
 import WideLayout from "./../src/components/layouts/WideLayout";
 import EnterBasicOrganizationInfo from "./../src/components/organization/EnterBasicOrganizationInfo";
 import EnterDetailledOrganizationInfo from "./../src/components/organization/EnterDetailledOrganizationInfo";
@@ -41,9 +45,9 @@ const StyledAlert = styled(Alert)({
 export async function getServerSideProps(ctx: {
   locale?: any;
   query?: any;
-  req?: { headers: { cookie?: string | undefined } } | undefined;
+  req: { cookies: Partial<Record<string, string>> };
 }) {
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const hubUrl = ctx.query.hub;
   const hubThemeData = await getHubTheme(hubUrl);
   const [tagOptions, rolesOptions, allSectors] = await Promise.all([
@@ -81,11 +85,13 @@ export default function CreateOrganization({
     window.scrollTo(0, 0);
   };
   const { user, locale, locales } = useContext(UserContext);
+  const { isEnabled } = useFeatureToggles();
+  const aboutRichText = isEnabled(ORGANIZATION_ABOUT_RICH_TEXT_TOGGLE, false);
   const texts = getTexts({
     page: "organization",
     locale: locale,
     user: user ?? undefined,
-    hubName: hubUrl,
+    hubUrl: hubUrl,
   });
   const steps = ["basicorganizationinfo", "detailledorganizationinfo", "checktranslations"];
   const DRAFT_SAVED_STEP = "draftsaved";
@@ -111,6 +117,7 @@ export default function CreateOrganization({
       location: {},
       short_description: "",
       about: "",
+      about_html: "",
       get_involved: "",
       organization_size: 0,
       website: "",
@@ -298,7 +305,8 @@ export default function CreateOrganization({
       rolesOptions,
       translations,
       sourceLanguage,
-      hubUrl
+      hubUrl,
+      aboutRichText
     );
 
     if (!isLocationValid(organizationToSubmit.location)) {
@@ -348,7 +356,8 @@ export default function CreateOrganization({
       rolesOptions,
       translations,
       sourceLanguage,
-      hubUrl
+      hubUrl,
+      aboutRichText
     );
     await makeCreateOrganizationRequest(organizationToSubmit);
   };
@@ -370,7 +379,8 @@ export default function CreateOrganization({
       rolesOptions,
       translations,
       sourceLanguage,
-      hubUrl
+      hubUrl,
+      aboutRichText
     );
     organizationToSubmit.is_draft = true;
     if (!hasResolvableLocation(organizationToSubmit.location)) {
@@ -507,11 +517,7 @@ export default function CreateOrganization({
         maxCharacters: 280,
         showCharacterCounter: true,
       },
-      {
-        textKey: "info.about",
-        rows: 9,
-        headlineTextKey: "about",
-      },
+      getAboutTextToTranslate(aboutRichText),
     ];
 
     const getInvolvedText = [
@@ -605,7 +611,8 @@ const parseOrganizationForRequest = async (
   rolesOptions,
   translations,
   sourceLanguage,
-  hubUrl
+  hubUrl,
+  aboutRichText = false
 ) => {
   console.log(hubUrl);
   console.log(hubUrl === undefined);
@@ -627,7 +634,6 @@ const parseOrganizationForRequest = async (
     organization_size: o.info.organization_size,
     website: o.info.website,
     sectors: o.info.sectors.map((h) => h.key),
-    about: o.info.about,
     organization_tags: o.types,
     translations: {
       ...translations,
@@ -636,6 +642,10 @@ const parseOrganizationForRequest = async (
     parent_organization: undefined,
     school: undefined,
   };
+  // With the rich-text toggle on only the HTML is sent; otherwise the legacy plain text
+  // (the backend converts it). An empty editor is "" (= no About).
+  if (aboutRichText) organization.about_html = o.info.about_html;
+  else organization.about = o.info.about;
   if (o.parentorganization) organization.parent_organization = o.parentorganization;
   if (o.background_image)
     organization.background_image = await blobFromObjectUrl(o.background_image);

@@ -7,9 +7,24 @@ import {
   CC_ENVIRONMENT_COOKIE,
   CcEnvironments,
 } from "./public/lib/environmentOperations";
+import { getParentHubSlug } from "./public/lib/hubSlug";
 
 export async function middleware(request: NextRequest) {
   const url = request.nextUrl;
+
+  // `?hub=` identifies the hub for navigation and branding, which is the same for
+  // a hub and its sub-hubs. Links created before that carry the sub-hub slug
+  // (e.g. `?hub=perth_climatecafe`), which no page recognises as a custom or
+  // location hub. Redirect them to the parent hub (`?hub=perth`).
+  // Only pages: calendar feeds (.ics) and API routes take the sub-hub slug on
+  // purpose (feed URLs even sign it in their token).
+  const hub = url.searchParams.get("hub");
+  const isPage = !url.pathname.endsWith(".ics") && !url.pathname.startsWith("/api/");
+  if (hub && isPage && getParentHubSlug(hub) !== hub) {
+    const parentHubUrl = url.clone();
+    parentHubUrl.searchParams.set("hub", getParentHubSlug(hub));
+    return NextResponse.redirect(parentHubUrl);
+  }
 
   const icsMatch = url.pathname.match(/^\/hubs\/([^/]+)(?:\/([^/]+))?\/events\/feed\.ics$/);
   if (icsMatch && !url.searchParams.has("token")) {

@@ -635,13 +635,24 @@ class ProjectRequesterSerializer(serializers.ModelSerializer):
     """
 
     user_profile = serializers.SerializerMethodField()
+    response_chat_uuid = serializers.SerializerMethodField()
 
     class Meta:
         model = MembershipRequests
 
         # Locally defined variables take precedence
         # over what's defined on the model
-        fields = ("user_profile", "id", "message", "requested_at")
+        fields = (
+            "user_profile",
+            "id",
+            "message",
+            "requested_at",
+            "response_chat_uuid",
+        )
+
+    def get_response_chat_uuid(self, obj):
+        chat = obj.response_chat
+        return str(chat.chat_uuid) if chat else None
 
     def get_user_profile(self, obj):
         user_profile = UserProfile.objects.get(user=obj.user)
@@ -659,6 +670,7 @@ class JoinRequestDetailSerializer(serializers.ModelSerializer):
     request_status = serializers.SerializerMethodField()
     decided_at = serializers.SerializerMethodField()
     decided_by = serializers.SerializerMethodField()
+    response_chat_uuid = serializers.SerializerMethodField()
 
     class Meta:
         model = MembershipRequests
@@ -670,7 +682,12 @@ class JoinRequestDetailSerializer(serializers.ModelSerializer):
             "request_status",
             "decided_at",
             "decided_by",
+            "response_chat_uuid",
         )
+
+    def get_response_chat_uuid(self, obj):
+        chat = obj.response_chat
+        return str(chat.chat_uuid) if chat else None
 
     def _stub(self, user):
         return UserProfileStubSerializer(user.user_profile).data
@@ -685,7 +702,7 @@ class JoinRequestDetailSerializer(serializers.ModelSerializer):
         return RequestStatus(obj.request_status).name.lower()
 
     def get_decided_at(self, obj):
-        return obj.approved_at or obj.rejected_at
+        return obj.approved_at or obj.rejected_at or obj.withdrawn_at
 
     def get_decided_by(self, obj):
         if obj.decided_by is None:
@@ -697,6 +714,7 @@ class JoinRequestDetailSerializer(serializers.ModelSerializer):
         is_admin = self.context.get("include_decided_by", False)
         if not is_admin:
             data.pop("decided_by", None)
+            data.pop("response_chat_uuid", None)
         data["is_admin"] = bool(is_admin)
         return data
 
@@ -717,13 +735,26 @@ class ProjectLikeSerializer(serializers.ModelSerializer):
 class ProjectNotificationSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
     image = serializers.SerializerMethodField()
+    project_type = serializers.SerializerMethodField()
 
     class Meta:
         model = Project
-        fields = ("name", "url_slug", "image")
+        fields = ("name", "url_slug", "image", "project_type")
 
     def get_name(self, obj):
         return get_project_name(obj, get_language())
+
+    def get_project_type(self, obj):
+        project_type = next(
+            filter(
+                lambda type: type.type_id_short == obj.project_type,
+                PROJECT_TYPES.values(),
+            ),
+            None,
+        )
+        if project_type is None:
+            return None
+        return ProjectTypesSerializer(project_type).data
 
     def get_image(self, obj):
         if obj.thumbnail_image:

@@ -1,4 +1,3 @@
-import NextCookies from "next-cookies";
 import React, { useContext, useEffect, useState } from "react";
 import Cookies from "universal-cookie";
 import { apiRequest, redirect, sendToLogin, getRedirectUrl } from "../../public/lib/apiOperations";
@@ -17,7 +16,7 @@ import PageNotFound from "../../src/components/general/PageNotFound";
 import FixedHeightLayout from "../../src/components/layouts/FixedHeightLayout";
 
 export async function getServerSideProps(ctx) {
-  const { auth_token } = NextCookies(ctx);
+  const { auth_token } = ctx.req.cookies;
   const texts = getTexts({ page: "chat", locale: ctx.locale });
   if (ctx.req && !auth_token) {
     const message = texts.login_required;

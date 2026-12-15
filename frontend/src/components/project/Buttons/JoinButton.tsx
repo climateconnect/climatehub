@@ -8,6 +8,19 @@ import getTexts from "../../../../public/texts/texts";
 import UserContext from "../../context/UserContext";
 import { useFeatureToggles } from "../../featureToggle";
 import JoinRequestDialog from "../JoinRequestDialog";
+import ROLE_TYPES from "../../../../public/data/role_types";
+
+// The join button is shown to everyone who isn't on the team yet (incl. logged-out users),
+// except on events.
+export function showJoinButton(project, user) {
+  const permission = user && project.team?.find((m) => m.id === user.id)?.permission;
+  return (
+    project.project_type?.type_id !== "event" &&
+    ![ROLE_TYPES.all_type, ROLE_TYPES.read_write_type, ROLE_TYPES.read_only_type].includes(
+      permission
+    )
+  );
+}
 
 const LargeScreenButtonContainer = styled("span")({
   display: "inline-flex",
@@ -18,7 +31,6 @@ const LargeScreenButtonContainer = styled("span")({
 
 const LargeJoinButton = styled(Button)({
   height: 40,
-  maxWidth: 140,
 });
 
 const MediumScreenIconButton = styled(IconButton)({
@@ -48,7 +60,7 @@ type Props = {
   hasAdminPermissions?: Boolean;
   screenSize?: any;
   // With a message the request is sent from the confirmation dialog; resolves to true if the
-  // dialog should close. Without arguments it sends the legacy default message.
+  // dialog should close. Without arguments it sends the request with an empty message.
   handleSendProjectJoinRequest: (_message?: string) => Promise<boolean | void> | void;
   requestedToJoin: boolean;
   className?: string;
@@ -123,7 +135,7 @@ export default function JoinButton({
           variant="contained"
         >
           <ButtonLabel>
-            <div>{requestedToJoin ? texts.requested : texts.join}</div>
+            <div>{requestedToJoin ? texts.requested : texts.join_team}</div>
           </ButtonLabel>
         </LargeJoinButton>
       </LargeScreenButtonContainer>

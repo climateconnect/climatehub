@@ -136,6 +136,16 @@ class Organization(ImageVariantsModelMixin, models.Model):
         blank=True,
     )
 
+    about_html = models.TextField(
+        help_text=(
+            "About section of the organization page as sanitised rich-text HTML"
+            " (Tiptap). Replaces the plain-text about field."
+        ),
+        verbose_name="About (HTML)",
+        null=True,
+        blank=True,
+    )
+
     short_description = models.TextField(
         help_text="Short description of the org: 240 characters max!",
         verbose_name="Short description",
