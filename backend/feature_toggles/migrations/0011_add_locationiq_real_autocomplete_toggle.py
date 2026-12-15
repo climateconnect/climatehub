@@ -29,7 +29,7 @@ def remove_toggle(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("feature_toggles", "0008_add_project_join_request_confirmation_toggle"),
+        ("feature_toggles", "0010_add_organization_about_rich_text_toggle"),
     ]
 
     operations = [
