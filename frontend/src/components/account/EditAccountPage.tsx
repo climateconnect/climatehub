@@ -247,6 +247,11 @@ export default function EditAccountPage({
   secondarySubmitMessage,
   onSecondarySubmit,
   loadingSecondarySubmit,
+  // How the hub affects the location search: "personal" (profile, the default)
+  // or "entity" (organizations). See LocationSearchBar.
+  locationContext = "personal",
+  // On edit pages: the saved organization, for the "outside the hub" info text.
+  locationCoverageEntity = undefined,
 }: any) {
   const { locale } = useContext(UserContext);
   const { isEnabled } = useFeatureToggles();
@@ -508,6 +513,8 @@ export default function EditAccountPage({
               handleSetOpen={i.setLocationOptionsOpen}
               open={i.locationOptionsOpen}
               locationInputRef={i.locationInputRef}
+              locationContext={locationContext}
+              coverageEntity={locationCoverageEntity}
             />
           </InfoElement>
         );

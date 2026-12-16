@@ -18,6 +18,143 @@ from django.conf import settings
 
 logger = logging.getLogger("django")
 
+# Which upstream contract a lookup follows. Resolved once per request in the
+# view (from the LOCATIONIQ_REAL_AUTOCOMPLETE toggle) and passed down to the
+# Celery task, so a toggle flip between enqueue and fetch can't make a task
+# write a result of one shape under the other mode's cache key.
+MODE_SEARCH = "search"
+MODE_AUTOCOMPLETE = "autocomplete"
+
+# The only languages the UI is offered in. LocationIQ's /autocomplete accepts a
+# single 2-letter code, so anything else falls back to English.
+AUTOCOMPLETE_LANGUAGES = ("de", "en")
+DEFAULT_AUTOCOMPLETE_LANGUAGE = "en"
+
+# Marker on every result produced in MODE_AUTOCOMPLETE. The frontend renders by
+# this marker rather than by its own (possibly stale) view of the toggle.
+AUTOCOMPLETE_SOURCE_MARKER = "autocomplete"
+
+
+def locationiq_real_autocomplete_enabled():
+    """
+    Whether the proxy uses LocationIQ's real /autocomplete endpoint
+    (MODE_AUTOCOMPLETE) instead of /search (MODE_SEARCH).
+
+    Independent of LOCATIONIQ_AUTOCOMPLETE, which decides whether the frontend
+    goes through this proxy at all. Defaults to False: if the toggle can't be
+    read, keep the /search behavior that is live in production.
+    """
+    from feature_toggles.utility import is_feature_enabled_for_current_environment
+
+    return is_feature_enabled_for_current_environment(
+        "LOCATIONIQ_REAL_AUTOCOMPLETE", default=False
+    )
+
+
+def resolve_mode():
+    return MODE_AUTOCOMPLETE if locationiq_real_autocomplete_enabled() else MODE_SEARCH
+
+
+def autocomplete_language(accept_language):
+    """
+    Reduce a language value ("de", "de-DE,de;q=0.9", "fr", "") to the single
+    2-letter code /autocomplete accepts, restricted to the UI languages.
+    """
+    primary = (
+        (accept_language or "")
+        .split(",")[0]
+        .split(";")[0]
+        .split("-")[0]
+        .strip()
+        .lower()
+    )
+    return (
+        primary if primary in AUTOCOMPLETE_LANGUAGES else DEFAULT_AUTOCOMPLETE_LANGUAGE
+    )
+
+
+def excluded_tag_param():
+    """LOCATIONIQ_AUTOCOMPLETE_EXCLUDED_TAGS as LocationIQ's `tag` value."""
+    return ",".join(f"!{tag}" for tag in settings.LOCATIONIQ_AUTOCOMPLETE_EXCLUDED_TAGS)
+
+
+def is_excluded_result(entry):
+    """
+    Whether a result's class:type is on the exclusion list. Used for the
+    Nominatim fallback, which has no `tag` parameter, so that it hides the same
+    things LocationIQ does (rivers, peaks, …).
+    """
+    osm_class = entry.get("class") or entry.get("osm_class") or ""
+    osm_type = entry.get("type") or entry.get("osm_class_type") or ""
+    for tag in settings.LOCATIONIQ_AUTOCOMPLETE_EXCLUDED_TAGS:
+        tag_class, _, tag_type = tag.partition(":")
+        if osm_class == tag_class and tag_type in ("*", osm_type):
+            return True
+    return False
+
+
+def _display_parts_from_display_name(entry):
+    """
+    Derive (display_place, display_address) for a /search-shaped result, which
+    only has display_name. display_place is the place's own name, the rest of
+    display_name is its context.
+    """
+    address = entry.get("address") or {}
+    display_name = entry.get("display_name") or ""
+    place = (
+        address.get(entry.get("class") or "")
+        or address.get(entry.get("type") or "")
+        or entry.get("name")
+        or display_name.split(",")[0].strip()
+    )
+    if display_name.startswith(place + ", "):
+        rest = display_name[len(place) + 2 :]
+    elif "," in display_name:
+        rest = display_name.split(",", 1)[1].strip()
+    else:
+        rest = ""
+    return place, rest
+
+
+def _geometry_marker(entry):
+    """
+    /autocomplete returns no geometry. Give each result the geojson the save
+    path understands (see location.utility.get_location):
+
+    - nodes are points, so their geometry is complete: lat/lon.
+    - ways and relations get {type: None, coordinates: None}: "geometry not
+      resolved yet", which makes get_location() fetch the real polygon from
+      /lookup before saving a new Location. Without this marker an absent
+      geojson means "point", and every city would be saved as a point.
+    """
+    if entry.get("osm_type") in ("way", "relation"):
+        return {"type": None, "coordinates": None}
+    try:
+        return {
+            "type": "Point",
+            "coordinates": [float(entry["lon"]), float(entry["lat"])],
+        }
+    except (KeyError, TypeError, ValueError):
+        return {"type": None, "coordinates": None}
+
+
+def normalize_autocomplete_result(entry):
+    """
+    Bring one result, from either provider, into the MODE_AUTOCOMPLETE response
+    shape: display_place, display_address, a geojson the save path understands,
+    and the source marker. Doesn't mutate the input.
+    """
+    normalized = dict(entry)
+    if not normalized.get("display_place"):
+        place, rest = _display_parts_from_display_name(normalized)
+        normalized["display_place"] = place
+        normalized.setdefault("display_address", rest)
+    normalized.setdefault("display_address", "")
+    if not isinstance(normalized.get("geojson"), dict):
+        normalized["geojson"] = _geometry_marker(normalized)
+    normalized["source"] = AUTOCOMPLETE_SOURCE_MARKER
+    return normalized
+
 
 def locationiq_autocomplete_enabled():
     """
@@ -71,19 +208,78 @@ def _locationiq_daily_budget_exceeded():
     return total_today >= settings.LOCATIONIQ_DAILY_BUDGET
 
 
-def _try_locationiq(q, countrycodes, accept_language):
+def _locationiq_usable(q):
+    """The guards shared by both LocationIQ endpoints."""
     if not locationiq_autocomplete_enabled():
         logger.debug(
             "LOCATIONIQ_AUTOCOMPLETE is off, serving %r from Nominatim instead", q
         )
-        return None, None
+        return False
     if not settings.LOCATIONIQ_API_KEY:
-        return None, None
+        return False
     if _locationiq_daily_budget_exceeded():
         logger.warning(
             "LocationIQ daily budget (%s) exceeded, skipping to Nominatim",
             settings.LOCATIONIQ_DAILY_BUDGET,
         )
+        return False
+    return True
+
+
+def _get_locationiq(url, params, q):
+    """
+    Call one LocationIQ endpoint. Returns (results, "locationiq"), or
+    (None, None) on a failure worth falling back to Nominatim for.
+    """
+    try:
+        resp = requests.get(url, params=params, timeout=settings.LOCATIONIQ_TIMEOUT)
+        if resp.status_code == 200:
+            data = resp.json()
+            # A valid-but-empty list is a real "no matches" result, not a
+            # failure — only a non-list (or unexpected-status) body should
+            # fall through to the Nominatim fallback.
+            if isinstance(data, list):
+                return data, "locationiq"
+        elif resp.status_code == 404:
+            # LocationIQ returns 404 "Unable to geocode" (not 200 + []) when a
+            # query has zero matches — also a real "no matches" result, not a
+            # provider failure worth falling back to Nominatim for.
+            return [], "locationiq"
+        logger.warning(
+            "LocationIQ returned status %d for query '%s'", resp.status_code, q
+        )
+    except requests.RequestException as exc:
+        logger.warning("LocationIQ request failed for query '%s': %s", q, exc)
+    return None, None
+
+
+def _try_locationiq_autocomplete(q, countrycodes, language, viewbox=""):
+    """
+    MODE_AUTOCOMPLETE: LocationIQ's real typeahead endpoint. `language` must
+    already be a single 2-letter code (see autocomplete_language).
+    """
+    if not _locationiq_usable(q):
+        return None, None
+    params = {
+        "key": settings.LOCATIONIQ_API_KEY,
+        "q": q,
+        "limit": settings.LOCATIONIQ_AUTOCOMPLETE_LIMIT,
+        "dedupe": 1,
+        "normalizecity": 1,
+        "accept-language": language,
+        "tag": excluded_tag_param(),
+    }
+    if countrycodes:
+        params["countrycodes"] = countrycodes
+    if viewbox:
+        params["viewbox"] = viewbox
+        params["bounded"] = 1
+    return _get_locationiq(settings.LOCATIONIQ_AUTOCOMPLETE_URL, params, q)
+
+
+def _try_locationiq(q, countrycodes, accept_language):
+    """MODE_SEARCH: LocationIQ's Nominatim-compatible /search endpoint."""
+    if not _locationiq_usable(q):
         return None, None
     params = {
         "key": settings.LOCATIONIQ_API_KEY,
@@ -97,33 +293,10 @@ def _try_locationiq(q, countrycodes, accept_language):
     }
     if countrycodes:
         params["countrycodes"] = countrycodes
-    try:
-        resp = requests.get(
-            settings.LOCATIONIQ_AUTOCOMPLETE_URL,
-            params=params,
-            timeout=settings.LOCATIONIQ_TIMEOUT,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            # A valid-but-empty list is a real "no matches" result, not a
-            # failure — only a non-list (or unexpected-status) body should
-            # fall through to the Nominatim fallback.
-            if isinstance(data, list):
-                return data, "locationiq"
-        elif resp.status_code == 404:
-            # LocationIQ's /autocomplete returns 404 (not 200 + []) when a
-            # query has zero matches — also a real "no matches" result, not
-            # a provider failure worth falling back to Nominatim for.
-            return [], "locationiq"
-        logger.warning(
-            "LocationIQ returned status %d for query '%s'", resp.status_code, q
-        )
-    except requests.RequestException as exc:
-        logger.warning("LocationIQ request failed for query '%s': %s", q, exc)
-    return None, None
+    return _get_locationiq(settings.LOCATIONIQ_SEARCH_URL, params, q)
 
 
-def _try_nominatim(q, countrycodes, accept_language):
+def _try_nominatim(q, countrycodes, accept_language, viewbox=""):
     if not settings.LOCATION_SERVICE_BASE_URL:
         logger.warning(
             "LOCATION_SERVICE_BASE_URL is not configured, skipping Nominatim fallback"
@@ -140,6 +313,10 @@ def _try_nominatim(q, countrycodes, accept_language):
     }
     if countrycodes:
         params["countrycodes"] = countrycodes
+    if viewbox:
+        # Nominatim takes the same lon/lat corner format as LocationIQ.
+        params["viewbox"] = viewbox
+        params["bounded"] = 1
     headers = {
         "User-Agent": settings.CUSTOM_USER_AGENT,
         "Accept-Language": accept_language,
@@ -162,18 +339,35 @@ def _try_nominatim(q, countrycodes, accept_language):
     return None, None
 
 
-def fetch_results(q, countrycodes, accept_language):
+def fetch_results(q, countrycodes, accept_language, mode=MODE_SEARCH, viewbox=""):
     """
     Resolve one autocomplete query upstream: LocationIQ first, Nominatim as
     fallback. Returns (results, provider), or (None, None) when both failed.
 
     An empty list is a real answer ("no matches") and is *not* retried on the
     other provider — only a genuine failure falls through.
+
+    MODE_SEARCH is the behavior live before LOCATIONIQ_REAL_AUTOCOMPLETE and
+    returns raw /search results (`viewbox` is ignored). MODE_AUTOCOMPLETE uses
+    /autocomplete and returns normalized results (normalize_autocomplete_result);
+    its Nominatim fallback still calls /search, but gets the same exclusion list
+    and normalization, so the frontend sees one shape whichever provider answered.
     """
-    results, provider = _try_locationiq(q, countrycodes, accept_language)
+    if mode != MODE_AUTOCOMPLETE:
+        results, provider = _try_locationiq(q, countrycodes, accept_language)
+        if results is None:
+            results, provider = _try_nominatim(q, countrycodes, accept_language)
+        return results, provider
+
+    language = autocomplete_language(accept_language)
+    results, provider = _try_locationiq_autocomplete(q, countrycodes, language, viewbox)
     if results is None:
-        results, provider = _try_nominatim(q, countrycodes, accept_language)
-    return results, provider
+        results, provider = _try_nominatim(q, countrycodes, language, viewbox)
+        if results is not None:
+            results = [r for r in results if not is_excluded_result(r)]
+    if results is None:
+        return None, None
+    return [normalize_autocomplete_result(r) for r in results], provider
 
 
 def strip_geometry(results):

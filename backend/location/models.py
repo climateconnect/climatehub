@@ -189,6 +189,20 @@ class LocationTranslation(models.Model):
         blank=True,
     )
 
+    venue_name_translation = models.CharField(
+        help_text=(
+            "Only for venues (place_name/exact_address set): the full venue name "
+            "in this language, e.g. 'Cologne Cathedral, Domkloster 4, Cologne, "
+            "Germany'. Empty for areas, and for venues saved before it existed "
+            "(then the venue name is built from place_name and the translated "
+            "city/country)."
+        ),
+        verbose_name="Venue name translation",
+        max_length=4096,
+        null=True,
+        blank=True,
+    )
+
     class Meta:
         verbose_name = "Location translation"
         verbose_name_plural = "Location translations"

@@ -276,7 +276,7 @@ export const LocationFilter = ({
         locationInputRef={locationInputRef}
         open={locationOptionsOpen}
         handleSetOpen={handleSetLocationOptionsOpen}
-        filterMode
+        locationContext="filter"
         label={<IconLabel Icon={filter.icon} title={filter.title} />}
         popperMinWidth={popperMinWidth}
       />

@@ -128,6 +128,7 @@ type Props = {
     ref?: any;
     handleSetLocationOptionsOpen?: any;
     locationOptionsOpen?: any;
+    locationContext?: "filter" | "entity" | "personal";
   }[];
   select?: { selectValues: { label: string; value: string }[] };
   messages: {
@@ -389,6 +390,7 @@ export default function Form({
                 handleSetOpen={field.handleSetLocationOptionsOpen}
                 open={field.locationOptionsOpen}
                 className={fieldClassName}
+                locationContext={field.locationContext}
               />
             );
           } else if (

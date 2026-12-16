@@ -1,0 +1,22 @@
+{
+ "area": {
+  "total": 2850,
+  "part(s) added": 1711,
+  "unchanged": 1010,
+  "first part differs": 109,
+  "middle part differs": 9,
+  "other": 11
+ },
+ "exact location": {
+  "total": 628,
+  "first part differs": 5,
+  "unchanged": 601,
+  "middle part differs": 6,
+  "other": 16
+ },
+ "skipped": {
+  "total": 37,
+  "no OSM key / global": 9,
+  "not in Nominatim": 28
+ }
+}

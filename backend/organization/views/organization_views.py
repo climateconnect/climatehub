@@ -543,7 +543,10 @@ class CreateOrganizationView(APIView):
 
                 # Handle location and other fields
                 if "location" in request.data:
-                    organization.location = get_location(request.data["location"])
+                    organization.location = get_location(
+                        request.data["location"],
+                        language_code=request.LANGUAGE_CODE,
+                    )
 
                 # Add hub type if organization was shared in a custom hub
                 if "created_in_hub" in request.data:
@@ -863,7 +866,9 @@ class OrganizationAPIView(APIView):
             if param in request.data:
                 setattr(organization, param, request.data[param])
         if "location" in request.data:
-            organization.location = get_location(request.data["location"])
+            organization.location = get_location(
+                request.data["location"], language_code=request.LANGUAGE_CODE
+            )
         if "language" in request.data:
             language = Language.objects.filter(language_code=request.data["language"])
             if language.exists():
