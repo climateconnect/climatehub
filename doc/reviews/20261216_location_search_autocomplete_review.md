@@ -37,17 +37,19 @@ Beyond the issue, the branch also changes how locations are named and stored:
 
 The rework is in what the branch builds around that core:
 
-- naming changed although the issue explicitly kept it out of scope;
-- a second translation column works around an existing bug instead of fixing it;
-- the frontend stays a source of names and of hub rules;
-- some business rules sit in the frontend or in separate endpoints.
+- naming changed although the issue explicitly kept it out of scope. Decided: keep master's naming rules, no rebuild of existing names (finding 2);
+- a second translation column works around an existing bug on master instead of fixing it (finding 3);
+- names come from the client, and the frontend is a second source of names (finding 4);
+- hub rules are split between the frontend, the proxy and a separate endpoint (finding 5).
 
-The agreed direction for each is below. Several points are best done as a separate fix before this branch (see [Next steps](#next-steps)).
+Each finding ends with what was decided with the issue author. Two points are best done as a separate fix on master before this branch is reworked (see [Next steps](#next-steps)). Where a finding says "Possible later increment", don't implement it as part of this rework.
+
+**Data files:** `doc/reviews/locations.json` (export of a production copy), `location_name_comparison.csv` and `summary.json` (finding 2) contain production data. Use them for checks, but never commit them.
 
 **Checks:**
 - Backend: `location`, `hubs`, `feature_toggles`, `organization.tests`, `climateconnect_api` pass, 1588 tests (15 skipped).
 - Frontend: Jest `locationOperations` and `components/search` pass, 4 suites / 82 tests.
-- Live checks against LocationIQ `/v1/autocomplete` and `/v1/search` with the dev key, and production data checks via Grafana (both read-only).
+- Live checks against LocationIQ `/v1/autocomplete`, `/v1/search` and `/v1/lookup` with the dev key; Nominatim `/lookup` for the name comparison (finding 2); production data checks via Grafana. All read-only.
 - Not run: the full suites, `yarn lint`, `make format`, a manual test in the browser.
 
 ---
@@ -74,13 +76,17 @@ LocationIQ has the data. Live checks with the parameters the proxy sends:
 
 Autocomplete ranks all prefix matches by importance and documents no boost for exact name matches. Streets, POIs and bigger towns starting with "Dron" fill the slots before the two tiny hamlets get in. A longer prefix with fewer matches (`Tullibard`, `Airnt`) still finds its hamlet first.
 
-**Decided:** inside the Perth hub, the country restriction applies in every form, including signup and edit profile. The branch currently skips it there.
+**Decided: a country restriction only for Perth & Kinross** (and its sub-hubs), handled by the backend (finding 5):
+- inside the Perth hub it applies in every form, including signup and edit profile. The branch currently skips it there;
+- it isn't extended to other location hubs: their forms stay unrestricted, so an organization in a hub can still create a project in another country.
 
-**Open: the global search (not yet decided, medium priority).** Dron mattered to users in Perth & Kinross before. The options:
+**Possible later increment (not part of this rework):** Dron mattered to users in Perth & Kinross before. The issue author will show the result to the product team first; the behaviour can be adjusted afterwards. The options:
 - **Different search behaviour per usage, as on master.** For example, filters (browse, event calendar) exclude streets (`!highway:*`) and request `limit=20`; that brought both Drons to the top in the live check. This goes back on the simplification that every location search behaves the same.
 - **Accept it.** Short names of small places are only found once the user types more (`Dron Perth` works), or inside the Perth hub.
 
-**Open:** whether location hubs (not only Perth) also restrict forms to the hub's country. Against it: an organization in a hub couldn't create a project in another country. The alternative is that the user types more (`Dron Perth` works).
+To weigh in the same decision: with exact locations in every form, a user can pick their home address in signup or edit profile, and the profile then shows it ("Street 12, City, Country"). On master, profiles could only pick areas. Per-usage behaviour (areas only for browse filters, profiles and organizations; everything for projects and events) would be the same as master.
+
+Keep this easy to add: the proxy already receives the usage as `context` (finding 5), so a different `tag` per context is a small backend change later.
 
 Master's hamlet tests only cover the display name, not being found. Add a test that a hamlet result reaches the dropdown.
 
@@ -107,25 +113,36 @@ The branch goes further and changes the format itself:
 Once `rebuild_location_names` runs, most location names on the platform change.
 
 **Comparison on production data.** Both options change some names, so the stored names were compared with both rule sets:
-- data: the 1,762 locations of a recent production copy, with fresh Nominatim `/lookup` data in de and en (the data the backend builds names from);
+- data: the 1,762 locations of a recent production copy, with fresh Nominatim `/lookup` data in de and en (what master's translation task uses; see finding 4 on the provider);
 - builders: master's and the branch's backend builders, run as plain functions, with no database writes.
 
-Results for the 2,850 area names (each location counts once per language):
+The comparison is between the name **shown today** and the name **shown after the branch's rebuild**, per location and language:
+- today, for an exact location (`place_name` or `exact_address` set): the name the pages build at read time; for an area: the stored translation, or `Location.name` without one;
+- after the branch: what `rebuild_location_names` stores and `get_translated_location_name` shows.
 
-| Comparison | Same | Changed |
+| Kind (names: locations × 2 languages) | Unchanged | Changed |
 |---|---|---|
-| Stored today vs **master's rules** on fresh data | **93.9%** | 6.1% |
-| Stored today vs **the branch's rules** | 36.2% | **63.8%** |
-| Master's rules vs the branch's rules (same data) | 34.6% | 65.4% (62.9 points: an added middle part) |
+| Areas (2,850) | 35.4% (e.g. location 2945, "Reichenberg, Landkreis Würzburg, Deutschland") | **64.6%**: 60.0 points a part added, 3.8 the first part differs, 0.8 other |
+| Exact locations (628) | **95.7%** | 4.3%: mostly the city or country now in the page language or a different municipality (e.g. "Kloster Oberzell, Zell am Main" → "…, Würzburg") |
 
-- **Master's rules are stable.** They reproduce 94% of today's names. The other 6% are changes in the OSM data, and would happen with either option.
+Keeping master's rules changes no existing names, because nothing is rebuilt; only new locations are named from current data.
+
 - **The branch's rules change about two thirds of all area names**, mostly by adding a part: "Erlangen, Deutschland" → "Erlangen, Bayern, Deutschland", "Lüneburg, Deutschland" → "Lüneburg, Landkreis Lüneburg, Deutschland". These are the names every page shows.
 - **The new rules also produce worse names** (examples from a sample, not counted):
   - the wrong place: "Altona, Hamburg" → "Ottensen, Hamburg"; postcode areas "Marl" → "Hüls-Süd, Marl"; "Tralee" → "Tralee Rural ED, Tralee";
   - noise in the middle part: "Mardan, ضلع مردان, Pakistan", "Poole, Bournemouth, Christchurch and Poole, England", "Villiersdorp, Theewaterskloof Local Municipality, Westkap, Südafrika".
-- Not compared: 9 rows without an OSM key (including Global) and 14 OSM objects Nominatim no longer knows.
+- Not compared: 9 rows without an OSM key (including Global) and 14 OSM objects (28 names) Nominatim no longer knows.
 
-**Recommendation:** keep master's rules, as the issue asks, with the adapter for autocomplete data (finding 4). Only about 6% of names change, and only because the data changed. The extra context for telling same-named places apart (Herbolzheim) is already in the dropdown's second line; it doesn't need to be in the stored name. If the new rules are chosen anyway, the examples above need fixing first, and the changes have to be documented in the spec and in `doc/architecture.md`.
+**A rebuild also reveals detail users never chose.** Location 2388 is used by one user profile since 2023. The old search returned a single house (`building:yes`, "Köhlersgrundgasse 10, Oberstadt, Marburg") for "Marburg", and the profile shows "Marburg, Deutschland". After the rebuild it would show "Oberstadt, Marburg, Hessen, Deutschland": the district of the user's home, which they never saw or picked. Other rows named "Marburg, Hesse, Germany" are buildings and a postcode area too, so this isn't a one-off.
+
+**New rules only for new locations isn't an option either.** `Location` rows are shared per OSM object, and the name belongs to the row. Picking an existing place gives its old name, whatever the dropdown showed, and the platform ends up with a permanent mix of both formats (mostly in the middle part).
+
+**Decided: keep master's naming rules** (as the issue asks) and don't rebuild existing area names:
+- The stored name is built by the backend on save from the full location record fetched by OSM id (finding 4). That record has the `/search` shape, so master's builder works on it unchanged.
+- The name in the dropdown and input field is built by the backend proxy and returned with each result (finding 4): from autocomplete data, through a small adapter (`address.name` back under the result's type, drop the `city` added by `normalizecity`), with the same builder. Where autocomplete has less or different data (another parent unit, missing `municipality`/`city_district`, "Perth" vs "Perth County"), the shown and the saved name can differ slightly. That's accepted.
+- The context for telling same-named places apart (Herbolzheim) is in the dropdown's second line; it doesn't need to be in the stored name.
+- Remove from the branch: the new area rules in both builders (`getDisplayLocationFromAutocompleteArea`, `autocomplete_naming` in `format_location_name`), the postcode naming, and `rebuild_location_names`, except what the exact-location fix needs (finding 3).
+- Known weakness kept: master's rule drops a middle part that repeats the place instead of taking the next unit (e.g. Nominatim's current data for Reichenberg). Improvements like that belong in a separate issue that also decides how to handle existing rows, especially on profiles.
 
 The full comparison is in `location_name_comparison.csv` and `summary.json`. They contain production data and must not be committed.
 
@@ -153,8 +170,14 @@ The branch adds a second column, `venue_name_translation`, with the correct full
 - `name_translation` holds the **full display name**, built the same way as `Location.name`. One display name per language for every location, with no special case when reading.
 - `place_name` and `exact_address` stay on `Location`, untranslated, as the source the translated name is built from.
 - No `venue_name_translation` column. Remove migration `location/0023` and the #1971 read-time workaround.
-- One-time rebuild of `name_translation` for existing exact locations.
-- Exact location vs. area is derived from the OSM class, as the branch's `is_concrete_place` already does. It isn't stored as a flag.
+- One-time rebuild of `name_translation` for existing exact locations, from the stored values: `place_name`/`exact_address` plus the stored city/state/country translations, exactly as `get_translated_exact_location_name` builds the name today. Then no visible name changes. Rebuilding from fresh lookup data instead would change about 4% of them (city or municipality differs, e.g. "Kloster Oberzell, Zell am Main" → "…, Würzburg"; see finding 2's comparison).
+- Exact location vs. area is derived from the location's data, not stored as a flag:
+  - a **new** location is exact when the refined class rule below says so;
+  - an **existing** row is exact only when it has `place_name` or `exact_address` **and** the refined class rule says so. This decides which rows the one-time rebuild touches.
+
+  The branch's class rule (`is_concrete_place`: everything outside `place`/`boundary` is exact) is too coarse in both directions:
+  - **Addresses and squares are `place` too.** In the production comparison, 52 locations shown as exact on master become areas with the branch's rule. For villages, towns and cities (33) that's intended, because the legacy project form also filled `place_name` for them. But `place:house` (9), `place:square` (2) and a few `place:quarter`/`locality` lose their address ("Henkestraße 127, Erlangen" would be shown as an area name). The rule must treat at least `place:house` and `place:square` as exact locations; check `quarter`/`locality` against the comparison CSV.
+  - **Legacy rows without `place_name`/`exact_address` must stay areas,** whatever their class. The old search let users pick buildings and postcode areas under a town's name; for example, location 2388 (one user profile) is a single house (`building:yes`) shown as "Marburg, Deutschland". Treating it as an exact location would put the house's street on the profile. The rebuild doesn't touch these rows; their stored name stays.
 - **Terms:** one term, "exact location". Drop "venue" and "concrete place". Once `enableExactLocation` is gone, "exact location" only means the per-result decision.
 
 This is a separate fix on master, independent of the autocomplete (see [Next steps](#next-steps)).
@@ -172,6 +195,8 @@ The creator translation was meant to show the user's pick right away. Without a 
 - Remove `save_creator_location_translation`, the `language_code` parameter in the five save paths, and the task's "fetch only missing languages" logic.
 - Not on browse searches: a lookup per search costs API quota without business value.
 
+Use one provider for the lookup on save and for the translation task. On master the task calls Nominatim (`NOMINATIM_LOOKUP_URL`, hard-coded), while the search uses LocationIQ, and the two can return different address keys for the same OSM object (R163746: LocationIQ `village`, Nominatim `city`). **Decided:** LocationIQ is the location provider and Nominatim only the fallback, as in the search proxy. That applies to the lookup on save **and** to the translation task: both call LocationIQ `/v1/lookup` and fall back to Nominatim only when LocationIQ fails. The translation task has to change for this, because it calls Nominatim directly today.
+
 Known limit: the proxy builds the dropdown name from autocomplete data, the save from `/lookup` data. Both must go through the same builder (via the adapter from finding 2). A few names can still differ where the data differs (e.g. Junkersdorf).
 
 ### 5. [Medium] Hub rules belong in the backend; the coverage endpoint can go
@@ -187,7 +212,7 @@ The info text itself is wanted: forms may pick any location, with a warning when
 
 **Decided:**
 - The frontend only sends `hub` and its context (`filter` / `entity` / `personal`). Example: `/api/location_autocomplete/?q=Dron&hub=perth&context=entity&accept-language=en`. The backend decides everything else:
-  - the country restriction (Perth → `gb`, inherited by sub-hubs), moved out of the frontend into a setting, later possibly a hub field;
+  - the country restriction (Perth → `gb`, inherited by sub-hubs, in every form including signup and edit profile), moved out of the frontend into a backend setting. Only Perth has one; no other hub gets one;
   - the area box for filters;
   - an `inside_hub` flag on each result for forms.
 - Remove `countrycodes` from the frontend once `hub` covers it, so the restriction and cache key have one source.
@@ -204,7 +229,7 @@ Known difference: a large area whose centre point lies outside the hub but whose
 
 ### 6. [Low] Outline fetch inside the browse filter
 
-`_location_with_outline` (in `get_location_with_range`) fetches a missing outline from Nominatim and writes it to the `Location` during a public GET request. In production only **5** boundary relations lack an outline, none of them used by a project or organization. The case the branch guards against (a second row of the same OSM object under another class) occurs **0** times.
+`_location_with_outline` (in `get_location_with_range`) fetches a missing outline from the location service (`LOCATION_SERVICE_BASE_URL`) and writes it to the `Location` during a public GET request. In production only **5** boundary relations lack an outline, none of them used by a project or organization. The case the branch guards against (a second row of the same OSM object under another class) occurs **0** times.
 
 **Decided:** remove it from the GET path. Clean up the 5 rows. New rows already get their outline on save, with the point fallback and a warning.
 
@@ -217,7 +242,8 @@ The spec promises master's behaviour with `LOCATIONIQ_REAL_AUTOCOMPLETE` off (AC
 | Legacy dropdown options are objects (right one of two same-named places) | keep: bug fix |
 | `filterMode` removed | keep (accepted in the spec) |
 | Edit pages for profile and project show the translated name | keep: bug fix |
-| Exact-location-aware `get_translated_location_name`; no repeated street name | move into the exact-location fix (finding 3) |
+| Exact-location-aware `get_translated_location_name` | drop: with the exact-location fix, `name_translation` holds the full name and every reader shows it unchanged (finding 3) |
+| No repeated street name in exact-location names ("Rathausstraße 1b" instead of "Rathausstraße, Rathausstraße 1b") | keep: belongs in the exact-location name builder (finding 3) |
 | Outline fetch in the browse filter | remove (finding 6) |
 | Creator translation on save | remove (finding 4) |
 
@@ -237,7 +263,7 @@ The two-line options wrap, because the dropdown is as wide as the input. `Locati
 - **Nominatim fallback:** returns the same shape and applies the same exclusion list.
 - **Hub viewbox:** cached per slug and invalidated on commit when hubs, their locations or their polygons change. Unknown slugs are not cached. The stored axis order (lat, lon) is handled.
 - **Selection by object:** with `isOptionEqualToValue` and stable keys, the right one of two same-named places is selected (the spec's Herbolzheim case).
-- **The exact-location rule:** deciding by OSM class (not `place`/`boundary`) is better than master's `place_name` check, which misclassified older village rows.
+- **Deciding exact location vs. area from the result itself** (its OSM class) instead of from the form it was picked in, or from master's `place_name` check, which misclassified older village rows. The rule itself needs refining (finding 3).
 
 ---
 
@@ -245,17 +271,19 @@ The two-line options wrap, because the dropdown is as wide as the input. `Locati
 
 1. **Separate fix on master: exact-location names** (finding 3):
    - `name_translation` = full name;
+   - the refined exact-location rule (`place:house`/`place:square` are exact; legacy rows without `place_name`/`exact_address` stay areas);
    - remove the #1971 workaround;
-   - one-time rebuild of existing exact locations.
+   - one-time rebuild of existing exact locations from the stored values.
 
    This fixes the registration confirmation email and the event calendar feed, independent of the autocomplete. Pages don't change.
-2. **Separate fix, preferably together with 1: the backend builds the name on save** (finding 4). It touches the same save path and task.
+2. **Separate fix, preferably together with 1: the backend builds the name on save** (finding 4), from the location record fetched by OSM id; the payload's name fields are ignored. The lookup on save and the translation task both use LocationIQ `/v1/lookup` with Nominatim as fallback (the task calls Nominatim directly today). It touches the same save path and task as 1.
 3. **Rework the branch on top of 1 and 2:**
+   - the proxy returns our name with each result, built by the backend builder through the adapter (findings 2 and 4); the frontend name builder isn't used with the toggle on;
    - remove `venue_name_translation`, the creator translation and the outline fetch;
    - move the hub rules into the backend and replace the coverage endpoint with `inside_hub` (finding 5);
    - Perth `gb` in every form (finding 1);
    - the wider dropdown (finding 8);
    - the hamlet test.
-4. **Naming decision** (finding 2): the production comparison favours keeping master's rules (6% of names change instead of 64%). Only if the new rules are chosen anyway does a rebuild of area names follow, documented in the spec.
-5. **Open product decisions** (finding 1): different search behaviour per usage vs. accepting that short names of small places need more input; a country restriction for all location hubs in forms.
+4. **Naming** (finding 2, decided): keep master's rules with the adapter for the dropdown; no rebuild of area names. Remove the new area rules and `rebuild_location_names` from the branch (except what the exact-location fix needs).
+5. **Possible later increment**, after the product team has seen the result (finding 1): different search behaviour per usage (areas only for browse filters, profiles and organizations), via `context` in the proxy.
 6. Update the spec to match: AC-25, the decisions above, and the terms ("exact location").

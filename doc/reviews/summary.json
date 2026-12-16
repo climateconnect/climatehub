@@ -1,35 +1,22 @@
 {
- "area_master_vs_branch": {
-  "extra part (same place, same country)": 1794,
-  "same": 986,
-  "other length change (same place, same country)": 30,
-  "different first part": 40
+ "area": {
+  "total": 2850,
+  "part(s) added": 1711,
+  "unchanged": 1010,
+  "first part differs": 109,
+  "middle part differs": 9,
+  "other": 11
  },
- "area_stored_vs_master": {
-  "same": 2677,
-  "different first part": 40,
-  "different middle part": 27,
-  "other length change (same place, same country)": 82,
-  "other": 18,
-  "extra part (same place, same country)": 6
+ "exact location": {
+  "total": 628,
+  "first part differs": 5,
+  "unchanged": 601,
+  "middle part differs": 6,
+  "other": 16
  },
- "area_stored_vs_branch": {
-  "extra part (same place, same country)": 1684,
-  "same": 1032,
-  "different first part": 76,
-  "other length change (same place, same country)": 30,
-  "different middle part": 10,
-  "other": 18
- },
- "exact_stored_vs_new": {
-  "different first part": 590,
-  "different middle part": 2,
-  "same": 4,
-  "other": 32
- },
- "missing": {
+ "skipped": {
+  "total": 37,
   "no OSM key / global": 9,
-  "not in Nominatim (de)": 14,
-  "not in Nominatim (en)": 14
+  "not in Nominatim": 28
  }
 }
