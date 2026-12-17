@@ -145,22 +145,10 @@ export default function getProfileTexts({ profile, hubUrl, locale }) {
       en: `${profile?.first_name}'s Climate Projects`,
       de: `Klimaschutzprojekte von ${profile?.first_name}`,
     },
-    your_ideas: {
-      en: "Your climate ideas",
-      de: "Deine Klimaschutzideen",
-    },
-    this_users_ideas: {
-      en: `Climate Ideas ${profile?.first_name} is involved in`,
-      de: `Klimaschutz Ideen, bei denen ${profile?.first_name} mitmacht`,
-    },
     /*context: You are...*/
     not_involved_in_any_projects_yet: {
       en: "not involved in any climate projects yet!",
       de: "noch nicht an Klima-Projekten beteiligt!",
-    },
-    not_involved_in_any_ideas_yet: {
-      en: "not involved in any climate ideas yet!",
-      de: "ist bisher bei keiner Klimaschutzidee dabei!",
     },
     your_organizations: {
       en: "Your organisations",

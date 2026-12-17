@@ -198,7 +198,6 @@ function mockChatApiResponses(messages: any[] = []) {
           user: { id: me.id },
           name: "",
           id: 5,
-          related_idea: null,
         },
       });
     }

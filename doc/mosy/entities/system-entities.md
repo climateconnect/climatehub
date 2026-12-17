@@ -174,6 +174,8 @@ This document defines the core system entities for Climate Connect, serving as t
 
 ## 4. Innovation & Ideas (deprecated)
 
+> The old standalone Idea entity is not used by the frontend. The backend `ideas` app is still present; its removal is tracked in issue #1817. Not to be confused with a `Project` of type idea (type code `ID`), which is active.
+
 ### Idea
 - **Definition**: An early-stage proposal or concept that is not yet a full project.
 - **Properties**:
@@ -194,7 +196,7 @@ This document defines the core system entities for Climate Connect, serving as t
 - **Relationships**:
   - Has Many `Participant` (Users).
   - Has Many `Message`.
-  - Can relate to `Idea` (Context).
+  - Can relate to `Idea` (Context; deprecated, ignored by the frontend).
 
 ### Message
 - **Definition**: A single text unit in a conversation.
@@ -205,6 +207,7 @@ This document defines the core system entities for Climate Connect, serving as t
 
 ### Notification
 - **Definition**: System alert for a user (types 0–21, see `Notification.NOTIFICATION_TYPES`; the frontend list in `Notification.tsx` is positional and must match).
+- Types 13–15 (`idea_comment`, `reply_to_idea_comment`, `person_joined_idea`) belong to the deprecated Idea entity. They are reserved placeholders that the frontend does not render.
 - **Properties**: `notification_type`, `text`; read state per recipient in `UserNotification.read_at`.
 - Join request notifications (types 9, 10, 18, 19, 20, 21) hang on `MembershipRequest` and are deleted with it (cascade).
 - **Relationships**:

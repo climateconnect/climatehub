@@ -59,7 +59,6 @@ const getFilterUrl = ({
   infoMetadata,
   filterChoices,
   locale,
-  idea,
   nonFilterParams,
 }: any) => {
   const params = new URLSearchParams();
@@ -78,10 +77,6 @@ const getFilterUrl = ({
     Object.keys(nonFilterParams).forEach((key) => {
       params.append(key, nonFilterParams[key]);
     });
-  }
-
-  if (idea) {
-    params.append("idea", idea.url_slug);
   }
 
   const origin = window?.location?.origin;
@@ -161,7 +156,6 @@ const encodeQueryParamsFromFilters = ({ filters, infoMetadata, filterChoices, lo
         }
       } else if (
         !["search", "radius"].includes(filterKey) &&
-        filterKey !== "idea" &&
         filters[filterKey] &&
         filters[filterKey].length > 0 &&
         !locationFilterkeys.includes(filterKey)

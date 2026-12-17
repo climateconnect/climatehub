@@ -42,7 +42,6 @@ const Messages = ({
   title,
   isPrivateChat,
   texts,
-  relatedIdea,
   emptyConversationLead,
 }) => {
   const [isLoading, setIsLoading] = useState(false);
@@ -107,15 +106,6 @@ const Messages = ({
           messages.sort(sortByNewestFirst).map((message, index) => {
             return <Message message={message} key={index} isPrivateChat={isPrivateChat} />;
           })
-        ) : relatedIdea ? (
-          <NoHistoryText>
-            <p>
-              {texts.here_you_can_discuss + ' "' + relatedIdea.name + '"'}
-              .<br />
-              {texts.everybody_who_clicked_join_is_in_this_group}.
-            </p>
-            <p>{texts.write_a_message_to_get_the_conversation_started}</p>
-          </NoHistoryText>
         ) : isPrivateChat ? (
           <NoHistoryText>
             <p>
@@ -149,7 +139,6 @@ Messages.propTypes = {
   title: string,
   isPrivateChat: bool.isRequired,
   texts: object,
-  relatedIdea: object,
   emptyConversationLead: string,
 };
 
