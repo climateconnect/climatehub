@@ -873,7 +873,9 @@ class CreateProjectView(APIView):
             )
             translations = translations_object["translations"]
 
-        project = create_new_project(request.data, source_language)
+        project = create_new_project(
+            request.data, source_language, location_language_code=request.LANGUAGE_CODE
+        )
 
         # Create EventRegistrationConfig (and any nested custom fields) atomically.
         # Using serializer.save() so the serializer's create() handles nested fields.
@@ -1222,7 +1224,9 @@ class ProjectAPIView(APIView):
         if "location" in request.data:
             project.location = request.data["location"]
         if "loc" in request.data:
-            location = get_location(request.data["loc"])
+            location = get_location(
+                request.data["loc"], language_code=request.LANGUAGE_CODE
+            )
             project.loc = location
         if "is_draft" in request.data:
             # One way transition: draft → published, never back

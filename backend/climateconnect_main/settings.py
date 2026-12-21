@@ -457,13 +457,67 @@ CUSTOM_USER_AGENT = "ClimateConnect/1.0 (contact@climateconnect.earth)"
 # belong here. Everything about the proxy itself (queueing, cache, per-IP
 # limits) is prefixed LOCATION_PROXY_ further below.
 LOCATIONIQ_API_KEY = env("LOCATIONIQ_API_KEY", "")
-# LocationIQ's /v1/search is its Nominatim-compatible geocoding endpoint: it
-# returns the same response shape master relied on (importance scores + typed
-# address keys like village/town/county, single admin-focused results rather
-# than a POI flood). The /v1/autocomplete typeahead endpoint omits importance
-# and returns POIs, which breaks the frontend's importance-based filtering and
-# name-building logic — so we use /search to preserve master's behavior exactly.
-LOCATIONIQ_AUTOCOMPLETE_URL = "https://us1.locationiq.com/v1/search"
+# Two endpoints, picked by the LOCATIONIQ_REAL_AUTOCOMPLETE feature toggle
+# (see location.providers and doc/spec/20261124_1205_issue_2245_*):
+#
+# - toggle off: /v1/search, LocationIQ's Nominatim-compatible geocoding
+#   endpoint. Same response shape master relied on (importance scores, typed
+#   address keys like village/town/county), which the frontend's legacy
+#   importance/class filtering and name building depend on.
+# - toggle on: /v1/autocomplete, the real typeahead endpoint — prefix matching,
+#   `tag` type filtering, viewbox/bounded, dedupe, display_place/display_address.
+#   No importance and no geometry; the proxy normalizes its results instead.
+LOCATIONIQ_SEARCH_URL = "https://us1.locationiq.com/v1/search"
+LOCATIONIQ_AUTOCOMPLETE_URL = "https://api.locationiq.com/v1/autocomplete"
+LOCATIONIQ_AUTOCOMPLETE_LIMIT = 10
+# OSM class:type pairs excluded from autocomplete results (sent as LocationIQ's
+# `tag` parameter, with `!` negation, and applied to the Nominatim fallback too).
+# Rule: keep anywhere people could live or gather (stations, airports, towers,
+# piers, beaches, postcodes, isolated dwellings…); drop terrain, water bodies,
+# vegetation and *line* infrastructure. `natural` is excluded type by type so
+# that natural:beach stays. An entry ending in ":*" excludes the whole class.
+LOCATIONIQ_AUTOCOMPLETE_EXCLUDED_TAGS = [
+    # mountains and terrain
+    "natural:peak",
+    "natural:volcano",
+    "natural:hill",
+    "natural:ridge",
+    "natural:saddle",
+    "natural:mountain_range",
+    "natural:valley",
+    "natural:cliff",
+    "natural:rock",
+    "natural:stone",
+    "natural:glacier",
+    # water bodies
+    "natural:water",
+    "natural:bay",
+    "natural:strait",
+    "natural:cape",
+    "natural:spring",
+    # LocationIQ returns lakes, ponds, reservoirs as class "water" (e.g. the
+    # Bodensee comes back as water:lake), not only as natural:water.
+    "water:*",
+    "waterway:*",
+    # vegetation
+    "natural:wood",
+    "natural:scrub",
+    "natural:wetland",
+    "natural:tree",
+    # infrastructure that is never a meeting place
+    "power:*",
+    "barrier:*",
+    # line infrastructure (stations, airports, towers etc. are kept)
+    "railway:rail",
+    "railway:light_rail",
+    "railway:narrow_gauge",
+    "railway:abandoned",
+    "railway:disused",
+    "railway:construction",
+    "aeroway:runway",
+    "aeroway:taxiway",
+    "man_made:pipeline",
+]
 LOCATIONIQ_TIMEOUT = 3  # seconds
 NOMINATIM_TIMEOUT = 5  # seconds
 # Celery rate_limit for the fetch_autocomplete task. This bounds *all* upstream

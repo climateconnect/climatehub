@@ -154,7 +154,9 @@ class SignUpView(APIView):
         if User.objects.filter(username=request.data["email"]).exists():
             raise ValidationError("Email already in use.")
 
-        location = get_location(request.data["location"])
+        location = get_location(
+            request.data["location"], language_code=request.LANGUAGE_CODE
+        )
 
         user = User.objects.create(
             username=request.data["email"],
@@ -622,7 +624,9 @@ class EditUserProfile(APIView):
                 user_profile.background_image = None
 
         if "location" in request.data:
-            geo_location = get_location(request.data["location"])
+            geo_location = get_location(
+                request.data["location"], language_code=request.LANGUAGE_CODE
+            )
             user_profile.location = geo_location
 
         if "biography" in request.data:

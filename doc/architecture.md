@@ -1204,6 +1204,35 @@ def send_notification_email(user_id, notification_id):
   Nominatim directly, as it did before the migration — that off-state keeps request volume
   distributed across user IPs rather than concentrated on one server address, which is what OSM's
   usage policy requires.
+- **Endpoint**: A second toggle, `LOCATIONIQ_REAL_AUTOCOMPLETE`, switches the proxy from LocationIQ
+  `/v1/search` to the real `/v1/autocomplete` (prefix matching, type exclusions via `tag`, `dedupe`,
+  page-language names). The mode is resolved once in the view and passed to the task; both modes have
+  their own cache keys. In autocomplete mode the proxy normalizes results from either provider to one
+  shape (`display_place`/`display_address`, a geometry marker, `source: "autocomplete"`) and the
+  frontend shows them unfiltered as two-line options.
+- **Hubs**: `LocationSearchBar`'s `locationContext` decides how a hub affects the search. Hub
+  *filters* send `hub`, and the proxy restricts results to the location hub's bounding box
+  (`location/hub_area.py::get_hub_viewbox`). The box is cached per hub slug in the Django cache
+  (`location:hub_viewbox:<slug>`, 1 h TTL as a safety net). Signal handlers in `location/signals.py`
+  drop it on commit when the hub's locations change (from either side of the M2M), when the hub
+  itself is saved or deleted (type, parent, slug rename), or when one of its `Location`s is edited.
+  Sub-hubs are dropped together with their parent. Unknown slugs aren't cached. Create/edit forms are never restricted. Instead they ask
+  `POST /api/hubs/{slug}/location_coverage/` whether the hub's lists would show the entity
+  (`location/hub_area.py::location_hub_coverage`, mirroring `apply_hub_filter`), and show an info text
+  if not. The Perth hub keeps a frontend `countrycodes=gb` restriction.
+- **Location filter outlines**: filtering by a relation (city, region) whose row has no polygon uses
+  the newest row of the same OSM object that has one, or fetches the outline once from Nominatim
+  `/lookup` and stores it (`location/utility.py::_location_with_outline`). A failed lookup, or an
+  object without an area, is remembered in the Django cache (`location:outline_miss:<R id>`, 24 h),
+  so the public list endpoints don't call Nominatim again on every request.
+- **Location names**: pages show `LocationTranslation` in the page language (see
+  `doc/domain-entities.md`). To bring existing rows in line with the real autocomplete's naming
+  rules, run `manage.py rebuild_location_names` **once, right after** switching
+  `LOCATIONIQ_REAL_AUTOCOMPLETE` on in an environment: dry run by default (`--report <csv>`),
+  `--apply` writes. It rebuilds every row's translations from Nominatim `/lookup` and
+  **overwrites** them, including the ones users stored by picking a location since the flip, so
+  don't re-run it later without reading the report. About ceil(locations / 50) × languages
+  requests, 1 per second.
 - **Caching**: 24h sliding TTL capped at 48h absolute, LRU-bounded to
   `LOCATION_PROXY_CACHE_MAX_ENTRIES` (default 1000). Polygon coordinates are stripped before caching —
   they are 85–99% of a payload and autocomplete only renders names; full geometry is re-fetched
@@ -1216,6 +1245,7 @@ def send_notification_email(user_id, notification_id):
   | `cache.py` | Everything about a *stored* result: cache key, sliding TTL and age ceiling, LRU index, delivery marker, hit/miss counters |
   | `location_views.py` | HTTP contract: 200/202 polling, per-IP limits, backpressure, sentinel reclaim |
   | `tasks.py` | The rate-limited `fetch_autocomplete` job and the stats aggregation beat task |
+  | `hub_area.py` | Location hubs and the search: hub bounding box for filters, and whether a location would be listed on a hub's pages (the coverage endpoint) |
 
   Dependencies run one way — `cache` → `providers` → `queue` — so there are no cycles and the view
   and the task can each import exactly what they use.
@@ -1223,7 +1253,8 @@ def send_notification_email(user_id, notification_id):
   10 minutes by `aggregate_autocomplete_stats` into `AutocompletePeriodStats`, one row per
   (period, provider); both are exposed at `GET /api/autocomplete_stats/`.
 - **Specs**: `doc/spec/20260720_1400_locationiq_rate_limited_queue_design.md` (queue),
-  `doc/spec/20260804_1202_locationiq_feature_toggle_and_result_caching.md` (toggle + cache)
+  `doc/spec/20260804_1202_locationiq_feature_toggle_and_result_caching.md` (toggle + cache),
+  `doc/spec/20261124_1205_issue_2245_locationiq_real_autocomplete.md` (real autocomplete, hubs)
 
 ### Email Service
 - **Purpose**: Transactional emails (notifications, password reset)

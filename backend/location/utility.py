@@ -3,6 +3,8 @@ import logging
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
+from django.db import IntegrityError, transaction
 from django.contrib.gis.geos import (
     GEOSGeometry,
     LinearRing,
@@ -13,7 +15,7 @@ from django.contrib.gis.geos import (
 from django.contrib.gis.measure import D
 from rest_framework.exceptions import ValidationError
 
-from location.models import Location
+from location.models import Location, LocationTranslation
 
 logger = logging.getLogger("django")
 
@@ -99,14 +101,43 @@ def format_exact_location_name(
     else:
         city_and_country = display_country or ""
 
-    name = _build_location_name(place_name or "", exact_address or "", city_and_country)
+    name = _build_location_name(
+        venue_name_without_street(place_name, exact_address),
+        exact_address or "",
+        city_and_country,
+    )
     return CUSTOM_NAME_MAPPINGS.get(name, name)
+
+
+def venue_name_without_street(place_name, exact_address):
+    """
+    The venue's own name, or "" if it's only the street of `exact_address`:
+    an address without a name of its own comes with its street as name
+    ("Rathausstraße" for "Rathausstraße 1b"), which would otherwise be shown
+    twice ("Rathausstraße, Rathausstraße 1b, …"). Mirrors the frontend's
+    getVenueNameWithoutStreet.
+    """
+    place_name = (place_name or "").strip()
+    street = (exact_address or "").strip()
+    if place_name and street:
+        # lower(), not casefold(): casefold turns "ß" into "ss", which shifts
+        # the lengths the house-number check below relies on.
+        if place_name.lower() == street.lower():
+            return ""
+        # "Rathausstraße 1b": the street plus a house number.
+        prefix = place_name.lower() + " "
+        rest = street[len(prefix) :]
+        if street.lower().startswith(prefix) and rest[:1].isdigit():
+            return ""
+    return place_name
 
 
 def get_translated_exact_location_name(location, language_code: str) -> str:
     """
-    Return the exact-location display name for a project location, using
-    translated city/country when a matching ``LocationTranslation`` exists.
+    Return the exact-location display name for a project location: the
+    translation's venue_name_translation when there is one (the venue's own
+    name translated where OSM has it, "Cologne Cathedral, …"), otherwise built
+    from place_name/exact_address and the translated city/country.
 
     Expects ``location.translate_location`` to be pre-fetched.
     Falls back to the untranslated Location fields when no translation is found.
@@ -122,6 +153,8 @@ def get_translated_exact_location_name(location, language_code: str) -> str:
         primary_tag = language_code.split("-")[0].lower()
         for translation in location.translate_location.all():
             if translation.language.language_code.lower() == primary_tag:
+                if translation.venue_name_translation:
+                    return translation.venue_name_translation
                 city = translation.city_translation or city
                 state = translation.state_translation or state
                 country = translation.country_translation or country
@@ -139,10 +172,32 @@ def get_translated_exact_location_name(location, language_code: str) -> str:
 
 def get_translated_location_name(location, language_code: str) -> str:
     """
-    Return the translated name for a location in the given language_code.
+    The name of a location as every page shows it, in the given language:
+    for a venue (place_name/exact_address set) the venue name, exactly as
+    the user saw it in the search field before saving ("Kölner Dom,
+    Domkloster 4, Köln, Deutschland" / "Cologne Cathedral, …, Cologne,
+    Germany", see get_translated_exact_location_name); for an area its
+    translated name (get_translated_area_name).
 
-    Falls back to the canonical English name (``location.name``) when no
-    translation exists for the requested language.
+    Expects ``location.translate_location`` to be pre-fetched.
+    """
+    if is_concrete_place(location):
+        return get_translated_exact_location_name(location, language_code)
+    return get_translated_area_name(location, language_code)
+
+
+def get_translated_area_name(location, language_code: str) -> str:
+    """
+    Return the translated name_translation for a location in the given
+    language_code. For a venue this is the surrounding area ("Mitte, Kassel,
+    …"); pages show get_translated_location_name instead.
+
+    Falls back to ``location.name`` when no translation exists for the
+    requested language. That name is in the language the location was first
+    saved in (the creator's page language), not necessarily English: the
+    translations are created afterwards by a Celery task
+    (``fetch_and_create_location_translations``), and until then the creator
+    sees the location in their own language.
 
     Expects ``location.translate_location`` to be pre-fetched (via
     ``prefetch_related("translate_location__language")``) to avoid N+1 queries.
@@ -305,7 +360,27 @@ def _get_newest_location_by_place_id(place_id):
     return Location.objects.filter(place_id=place_id).order_by("-id").first()
 
 
-def get_location(location_object):
+def get_location(location_object, language_code=None):
+    """
+    The Location for what the user picked: an existing row (same OSM object),
+    or a new one.
+
+    With `language_code` (the page language of a create/edit page), the
+    picked name is also stored as the location's translation in that
+    language, if it has none yet (save_creator_location_translation). Both
+    happen in one transaction: the translation task, queued when a new
+    Location is committed (location.signals), then only fetches the other
+    languages.
+    """
+    if not language_code:
+        return _get_or_create_location(location_object)
+    with transaction.atomic():
+        location = _get_or_create_location(location_object)
+        save_creator_location_translation(location, location_object, language_code)
+    return location
+
+
+def _get_or_create_location(location_object):
     if location_object.get("type") == "global":
         return get_global_location()
 
@@ -361,57 +436,8 @@ def get_location(location_object):
     for attr in optional_attribute_names:
         location_object[attr] = location_object.get(attr, "")
 
-    # Autocomplete responses ship geometry types without coordinates (see
-    # location.providers.strip_geometry) — this is the one place that needs the
-    # real thing, and only when creating a Location we've never seen before.
-    if _geometry_was_stripped(location_object):
-        geojson = _fetch_geometry_from_provider(
-            location_object.get("osm_id"), location_object.get("osm_type")
-        )
-        if geojson:
-            location_object["geojson"] = geojson
-            location_object["type"] = geojson["type"]
-            location_object["coordinates"] = geojson["coordinates"]
-        else:
-            # Couldn't resolve the polygon; degrade to a point at lat/lon
-            # rather than failing the user's save.
-            logger.warning(
-                "Falling back to point geometry for osm_id=%s (%s) — polygon "
-                "lookup failed",
-                location_object.get("osm_id"),
-                location_object.get("name"),
-            )
-            location_object["type"] = "Point"
-            location_object["geojson"] = {
-                "type": "Point",
-                "coordinates": [
-                    float(location_object["lon"]),
-                    float(location_object["lat"]),
-                ],
-            }
-
-    centre_point = None
-    multipolygon = None
-    if location_object["type"] == "Point":
-        point = GEOSGeometry(json.dumps(location_object["geojson"]))
-        coords = list(point)
-        centre_point = Point(coords[1], coords[0])
-
-    elif location_object["type"] == "LineString":
-        centre_point = Point(
-            float(location_object["lat"]), float(location_object["lon"])
-        )
-
-    elif (
-        location_object["type"] == "Polygon"
-        or location_object["type"] == "MultiPolygon"
-    ):
-        multipolygon = get_multipolygon_from_geojson(location_object["geojson"])
-        centre_point = Point(
-            float(location_object["lat"]), float(location_object["lon"])
-        )
-    else:
-        raise Exception("Unsupported location type")
+    resolve_location_geometry(location_object)
+    centre_point, multipolygon = build_location_geometry(location_object)
 
     loc = Location.objects.create(
         osm_id=location_object.get("osm_id"),
@@ -434,6 +460,87 @@ def get_location(location_object):
     )
 
     return loc
+
+
+def resolve_location_geometry(location_object):
+    """
+    Make sure `location_object` carries a complete geometry, mutating it the
+    way get_location() always has.
+
+    Autocomplete responses ship geometry without coordinates: a type with
+    coordinates=None from location.providers.strip_geometry, or type=None too
+    for /autocomplete ways and relations ("not resolved yet", see
+    location.providers._geometry_marker). This fetches the real thing from
+    /lookup, and degrades to a point at lat/lon if that fails, rather than
+    failing the user's save.
+    """
+    if not _geometry_was_stripped(location_object):
+        return
+    geojson = _fetch_geometry_from_provider(
+        location_object.get("osm_id"), location_object.get("osm_type")
+    )
+    if geojson:
+        location_object["geojson"] = geojson
+        location_object["type"] = geojson["type"]
+        location_object["coordinates"] = geojson["coordinates"]
+    else:
+        logger.warning(
+            "Falling back to point geometry for osm_id=%s (%s) — polygon "
+            "lookup failed",
+            location_object.get("osm_id"),
+            location_object.get("name"),
+        )
+        location_object["type"] = "Point"
+        location_object["geojson"] = {
+            "type": "Point",
+            "coordinates": [
+                float(location_object["lon"]),
+                float(location_object["lat"]),
+            ],
+        }
+
+
+def build_location_geometry(location_object):
+    """
+    Return (centre_point, multipolygon) exactly as get_location() stores them
+    for a resolved `location_object` (see resolve_location_geometry).
+
+    Note the stored axis order: points are Point(lat, lon) and polygons go
+    through get_multipolygon_from_geojson, which swaps to (lat, lon) as well.
+    Anything comparing geometry with stored Locations (hub coverage) must be
+    built here so it uses the same order.
+
+    Line geometries (streets, also street relations that /lookup returns as
+    MultiLineString) are stored as their centre point, like a LineString always
+    was. Any other geometry type (e.g. GeometryCollection) degrades to a point
+    at lat/lon with a warning instead of failing the user's save: since the
+    real autocomplete, every result type can be picked in every form.
+    """
+    location_type = location_object["type"]
+    multipolygon = None
+    if location_type == "Point":
+        point = GEOSGeometry(json.dumps(location_object["geojson"]))
+        coords = list(point)
+        centre_point = Point(coords[1], coords[0])
+    elif location_type in ("Polygon", "MultiPolygon"):
+        multipolygon = get_multipolygon_from_geojson(location_object["geojson"])
+        centre_point = _centre_point_from_lat_lon(location_object)
+    else:
+        if location_type not in ("LineString", "MultiLineString"):
+            logger.warning(
+                "Unsupported geometry type %r for osm_id=%s (%s), storing it as "
+                "a point at lat/lon",
+                location_type,
+                location_object.get("osm_id"),
+                location_object.get("name"),
+            )
+        centre_point = _centre_point_from_lat_lon(location_object)
+    return centre_point, multipolygon
+
+
+def _centre_point_from_lat_lon(location_object):
+    # Stored axis order is (lat, lon), see build_location_geometry.
+    return Point(float(location_object["lat"]), float(location_object["lon"]))
 
 
 def get_multipolygon_from_geojson(geojson):
@@ -529,7 +636,158 @@ MAP_COUNTRY_TO_CODE = {
 
 # This function has an equivalent in backend/location/utility.py -> format_location_name
 # We should consider using the same codebase for these
-def format_location_name(location):
+def translation_fields_from_nominatim(nominatim_result, autocomplete_naming=None):
+    """
+    The LocationTranslation fields for one Nominatim /lookup result in one
+    language. Shared by the translation task and the rebuild_location_names
+    command, so both always compute them the same way. name_translation is ""
+    if no name can be built.
+    """
+    address = nominatim_result.get("address", {})
+    return {
+        "name_translation": format_location_name(
+            nominatim_result, autocomplete_naming=autocomplete_naming
+        ).get("name")
+        or "",
+        "city_translation": (
+            address.get("city") or address.get("town") or address.get("village")
+        ),
+        "state_translation": address.get("state"),
+        "country_translation": address.get("country"),
+    }
+
+
+# OSM classes of areas (country, city, village, district, postcode, ...).
+# Mirrors the frontend's isConcretePlaceResult.
+AREA_OSM_CLASSES = ("place", "boundary", "global")
+
+
+def is_concrete_place(location):
+    """
+    A venue (café, station, street, address): place_name or exact_address is
+    set, and it isn't an area. The class check matters for older rows: the
+    legacy project/event form also filled place_name for villages and towns
+    (class "place"), and those rows are shared with every other entity at
+    that place, which must show the area name ("Fuldabrück, Landkreis
+    Kassel, Deutschland"), not a venue-style one.
+    """
+    if (location.osm_class or "") in AREA_OSM_CLASSES:
+        return False
+    return bool(location.place_name or location.exact_address)
+
+
+def translation_fields_for_location(
+    location, nominatim_result, autocomplete_naming=None
+):
+    """
+    The LocationTranslation fields for this location in one language
+    (translation_fields_from_nominatim), plus, for a venue,
+    venue_name_translation: the full venue name in that language, built like
+    the project page builds it, "Cologne Cathedral, Domkloster 4, Cologne,
+    Germany". name_translation stays the surrounding area, as it always was.
+    For an area venue_name_translation is None.
+
+    Pass a /lookup result requested with namedetails=1 to get the venue's own
+    name translated (see localized_venue_name).
+    """
+    fields = translation_fields_from_nominatim(
+        nominatim_result, autocomplete_naming=autocomplete_naming
+    )
+    fields["venue_name_translation"] = None
+    if is_concrete_place(location):
+        address = nominatim_result.get("address", {})
+        fields["venue_name_translation"] = format_exact_location_name(
+            place_name=localized_venue_name(location, nominatim_result),
+            exact_address=location.exact_address or "",
+            city=fields["city_translation"] or location.city or "",
+            state=fields["state_translation"] or location.state or "",
+            country=fields["country_translation"] or location.country or "",
+            country_code=address.get("country_code", ""),
+        )
+    return fields
+
+
+def localized_venue_name(location, nominatim_result):
+    """
+    The venue's own name in the language of this /lookup result, where OSM
+    has one ("Kölner Dom" -> "Cologne Cathedral"), else location.place_name.
+
+    Only if the stored place_name is one of the object's OSM names (name,
+    name:de, name:en, ...): otherwise it wasn't taken from OSM and is kept.
+    Needs a result requested with namedetails=1.
+    """
+    place_name = location.place_name or ""
+    localized = (nominatim_result.get("name") or "").strip()
+    osm_names = {
+        str(value).strip()
+        for value in (nominatim_result.get("namedetails") or {}).values()
+        if value
+    }
+    if place_name and localized and place_name.strip() in osm_names:
+        return localized
+    return place_name
+
+
+def save_creator_location_translation(location, location_object, language_code):
+    """
+    Store the location the user just picked as its translation in the page
+    language, so the user sees exactly what they picked straight away, on
+    every page including the edit pages, without waiting for the translation
+    task. Never overwrites an existing translation: an existing location
+    keeps the names it has, only a missing language is added.
+
+    The name is the one the frontend built and showed in the search field.
+    For a venue that's the venue name ("Kassel Hauptbahnhof,
+    Franz-Ulrich-Straße, Kassel, Deutschland"), stored as
+    venue_name_translation; its name_translation (the surrounding area, which
+    the frontend doesn't know) is left empty and filled by the translation
+    task. City, state and country are in the page language too, unlike
+    Location.country, which is stored in English.
+    """
+    from climateconnect_api.models.language import Language
+
+    if location is None or not isinstance(location_object, dict):
+        return None
+    if location_object.get("type") == "global" or location.osm_class == "global":
+        return None
+    name = (location_object.get("name") or "").strip()
+    primary_tag = (language_code or "").split("-")[0].lower()
+    if not name or not primary_tag:
+        return None
+    language = Language.objects.filter(language_code=primary_tag).first()
+    if language is None:
+        return None
+    if LocationTranslation.objects.filter(
+        location=location, language=language
+    ).exists():
+        return None
+    try:
+        with transaction.atomic():
+            # Decided by the stored row (same OSM object and class as the
+            # pick), so the translation matches how every page shows it.
+            is_venue = is_concrete_place(location)
+            return LocationTranslation.objects.create(
+                location=location,
+                language=language,
+                name_translation=None if is_venue else name,
+                venue_name_translation=name if is_venue else None,
+                city_translation=location_object.get("city") or None,
+                state_translation=location_object.get("state") or None,
+                country_translation=location_object.get("country") or None,
+            )
+    except IntegrityError:
+        # Created concurrently (another request): keep that one.
+        return None
+
+
+def format_location_name(location, autocomplete_naming=None):
+    """
+    Name, city, state and country for a Nominatim result.
+
+    `autocomplete_naming` picks the naming rules: True for the real
+    autocomplete's rules, False for the legacy ones. None (the default) follows
+    the LOCATIONIQ_REAL_AUTOCOMPLETE toggle.
+    """
     first_part_order = [
         "hamlet",
         "village",
@@ -568,11 +826,28 @@ def format_location_name(location):
             "name": location["display_name"],
         }
 
+    # With the real autocomplete, names follow the frontend's
+    # getDisplayLocationFromAutocompleteArea (spec §1.1). Toggle off: unchanged.
+    if autocomplete_naming is None:
+        autocomplete_naming = _autocomplete_naming_enabled()
+    if autocomplete_naming:
+        # The neighbourhood a place is in before its borough, and a district
+        # before the town it belongs to: Junkersdorf (suburb) rather than
+        # Lindenthal (city_district) for "50858".
+        first_part_order = [
+            "hamlet",
+            "village",
+            "suburb",
+            "city_district",
+            *[
+                key
+                for key in first_part_order
+                if key not in ("hamlet", "village", "suburb", "city_district")
+            ],
+        ]
+
     middle_part_suffixes = ["town", "city", "county", "state"]
     first_part = get_first_part(location["address"], first_part_order)
-    middle_part = get_middle_part(
-        location["address"], middle_part_order, middle_part_suffixes
-    )
     last_part = (
         location["address"]["state"]
         if location["address"].get("country_code", "").lower()
@@ -580,7 +855,40 @@ def format_location_name(location):
         and location["address"].get("state")
         else location["address"].get("country", "")
     )
-    name = build_location_name(first_part, middle_part, last_part)
+    # With the real autocomplete, like the frontend's builder: always look for
+    # the next larger unit (legacy: only if the address has a district or
+    # county key, so independent cities like Wiesbaden lost their state), and
+    # skip a value that just repeats the place or the last part:
+    # "Germersheim, Landkreis Germersheim, Deutschland" instead of
+    # "Germersheim, Deutschland", "Wiesbaden, Hessen, Deutschland" instead of
+    # "Wiesbaden, Deutschland". A state result's first part carries " (state)",
+    # so its plain name counts as a repeat too.
+    if autocomplete_naming:
+        place = first_part.removesuffix(" (state)")
+        middle_part = get_middle_part(
+            location["address"],
+            None,
+            middle_part_suffixes,
+            skip_values=(first_part, place, last_part),
+        )
+    else:
+        middle_part = get_middle_part(
+            location["address"], middle_part_order, middle_part_suffixes
+        )
+    # A district (a place inside a city or town of another name) also names
+    # the state: "Junkersdorf, Köln, Nordrhein-Westfalen, Deutschland".
+    settlement = location["address"].get("city") or location["address"].get("town")
+    if (
+        autocomplete_naming
+        and first_part
+        and settlement
+        and settlement not in (first_part, last_part)
+    ):
+        name = build_district_location_name(
+            first_part, settlement, location["address"].get("state"), last_part
+        )
+    else:
+        name = build_location_name(first_part, middle_part, last_part)
 
     # For certain locations our automatic name generation doesn't work. In this case we
     # want to override the name with a custom one
@@ -592,6 +900,17 @@ def format_location_name(location):
         "country": location["address"].get("country", ""),
         "name": name,
     }
+
+
+def build_district_location_name(district, city, state, last_part):
+    """
+    "district, city, state, country". The state is left out when it repeats
+    the city (Berlin, Hamburg) or is already the last part (UK). Mirrors the
+    frontend's buildDistrictLocationName.
+    """
+    include_state = state and state not in (city, last_part)
+    parts = [district, city, state if include_state else "", last_part]
+    return ", ".join(part for part in parts if part)
 
 
 def build_location_name(first_part, middle_part, last_part):
@@ -632,13 +951,102 @@ def get_first_part(address, order):
     return ""
 
 
-def get_middle_part(address, order, suffixes):
-    for loc_type_descriptor in order:
-        if loc_type_descriptor in address.keys():
-            for suffix in suffixes:
-                if suffix in address.keys():
-                    return address[suffix]
+def get_middle_part(address, order, suffixes, skip_values=()):
+    """
+    The middle part of a location name: the first `suffixes` value, if the
+    address has any of the `order` keys at all (order=None: no such condition).
+    Values in `skip_values` (e.g. the first and last part) are skipped in favour
+    of the next suffix; with no skip_values this is the legacy behavior, where
+    a repeated value is dropped later by build_location_name without being
+    replaced.
+    """
+    if order is not None and not any(key in address for key in order):
+        return ""
+    for suffix in suffixes:
+        value = address.get(suffix)
+        if suffix in address and value not in skip_values:
+            return value
     return ""
+
+
+def _autocomplete_naming_enabled():
+    """
+    Names built with the real autocomplete's rules (see format_location_name):
+    no repeated middle part, districts before boroughs and towns, and
+    "district, city, state, country" for districts. Tied to
+    LOCATIONIQ_REAL_AUTOCOMPLETE, so that with the toggle off the translated
+    names stay exactly as on master (spec AC-25).
+    """
+    from location.providers import locationiq_real_autocomplete_enabled
+
+    return locationiq_real_autocomplete_enabled()
+
+
+# How long a failed outline lookup in _location_with_outline is remembered.
+OUTLINE_MISS_CACHE_TTL = 24 * 60 * 60
+
+
+def outline_miss_cache_key(osm_type, osm_id):
+    return f"location:outline_miss:{_osm_type_char(osm_type)}{osm_id}"
+
+
+def _location_with_outline(location):
+    """
+    For filtering by an area (an OSM relation: city, region, country), make
+    sure its outline is used, not just its centre point.
+
+    A relation's row can lack its outline: saved while the polygon lookup
+    failed (it then degrades to a point, see resolve_location_geometry), or a
+    second row for the same OSM object under another class (the old /search
+    stored "boundary", the autocomplete "place"). Filtering by a point means
+    "contains exactly this point", which finds almost nothing.
+
+    So: prefer the newest row of the same OSM object (any class) that has an
+    outline; if there's none, fetch the outline once from Nominatim and store
+    it on this row. If that fails too, the row is returned as it is, and the
+    miss is cached (OUTLINE_MISS_CACHE_TTL) so the list endpoints, which are
+    open to anyone, don't ask Nominatim again on every request.
+    """
+    if (
+        location is None
+        or _osm_type_char(location.osm_type) != "R"
+        or location.multi_polygon is not None
+    ):
+        return location
+    with_outline = (
+        Location.objects.filter(
+            osm_id=location.osm_id,
+            osm_type=location.osm_type,
+            multi_polygon__isnull=False,
+        )
+        .order_by("-id")
+        .first()
+    )
+    if with_outline is not None:
+        return with_outline
+    miss_key = outline_miss_cache_key(location.osm_type, location.osm_id)
+    if cache.get(miss_key):
+        return location
+    geojson = _fetch_geometry_from_provider(location.osm_id, location.osm_type)
+    if not geojson or geojson.get("type") not in ("Polygon", "MultiPolygon"):
+        # Lookup failed, or the object has no area (e.g. a route relation).
+        cache.set(miss_key, True, OUTLINE_MISS_CACHE_TTL)
+        return location
+    try:
+        location.multi_polygon = get_multipolygon_from_geojson(geojson)
+    except Exception as exc:  # malformed geometry: keep filtering by the point
+        logger.warning(
+            "Could not store the outline of osm_id=%s for filtering: %s",
+            location.osm_id,
+            exc,
+        )
+        location.multi_polygon = None
+        cache.set(miss_key, True, OUTLINE_MISS_CACHE_TTL)
+        return location
+    # save() (not update()) so hubs using this location refresh their area.
+    location.save(update_fields=["multi_polygon"])
+    logger.info("Stored the missing outline of osm_id=%s", location.osm_id)
+    return location
 
 
 def get_location_with_range(query_params):
@@ -754,6 +1162,7 @@ def get_location_with_range(query_params):
             else location.centre_point
         )
     else:
+        location = _location_with_outline(location)
         # For place_id-only requests normalized_osm_type may be None;
         # fall back to the resolved location's own osm_type.
         effective_osm_type = normalized_osm_type or location.osm_type

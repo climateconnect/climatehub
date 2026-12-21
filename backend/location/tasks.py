@@ -12,9 +12,9 @@ from django.utils import timezone as tz
 
 from climateconnect_api.models.language import Language
 from location.cache import store_result
-from location.providers import fetch_results
+from location.providers import MODE_SEARCH, fetch_results
 from location.queue import LOCATIONIQ_PENDING_JOBS_KEY, get_redis_conn
-from location.utility import format_location_name
+from location.utility import translation_fields_for_location
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,9 @@ def log_autocomplete_request(provider="nominatim") -> None:
 
 
 @shared_task(rate_limit=settings.LOCATIONIQ_MAX_RATE)
-def fetch_autocomplete(key, job_id, q, countrycodes, accept_language):
+def fetch_autocomplete(
+    key, job_id, q, countrycodes, accept_language, mode=MODE_SEARCH, viewbox=""
+):
     """
     Fetch LocationIQ (with Nominatim fallback) results for one autocomplete
     lookup and write them back into the shared Redis rendezvous key that
@@ -54,10 +56,16 @@ def fetch_autocomplete(key, job_id, q, countrycodes, accept_language):
     No retries: fetch_results already exhausts both providers internally,
     so a Celery-level retry would just repeat that same double-provider
     attempt at extra quota cost for no benefit on a time-sensitive request.
+
+    `mode` and `viewbox` are resolved by the view and passed in, never re-read
+    here (see location.providers.MODE_*). Their defaults keep messages queued
+    by the previous code version (five positional args) working across a deploy.
     """
     redis_conn = get_redis_conn()
     try:
-        results, provider = fetch_results(q, countrycodes, accept_language)
+        results, provider = fetch_results(
+            q, countrycodes, accept_language, mode=mode, viewbox=viewbox
+        )
     except Exception:
         logger.exception("fetch_autocomplete failed unexpectedly for %r", q)
         results, provider = None, None
@@ -94,7 +102,19 @@ def fetch_and_create_location_translations(self, loc_id):
         )
         return
 
-    languages = Language.objects.all()
+    # The creator's language is usually there already (get_location() stores
+    # what they picked). A language is fetched only if it's missing, or if
+    # its row lacks the area name (a venue: the frontend only knows the venue
+    # text). Existing values are never overwritten, only empty ones filled.
+    existing_by_language = {
+        t.language_id: t for t in LocationTranslation.objects.filter(location=instance)
+    }
+    languages = [
+        language
+        for language in Language.objects.all()
+        if language.id not in existing_by_language
+        or not existing_by_language[language.id].name_translation
+    ]
     for language in languages:
         locale = language.language_code
         params = {
@@ -102,12 +122,12 @@ def fetch_and_create_location_translations(self, loc_id):
             "format": "json",
             "extratags": 1,
             "addressdetails": 1,
+            # The venue's own names per language (localized_venue_name).
+            "namedetails": 1,
             "accept-language": locale,
         }
 
         headers = {"User-Agent": settings.CUSTOM_USER_AGENT}
-
-        translation_data = {}
 
         try:
             response = requests.get(
@@ -125,13 +145,7 @@ def fetch_and_create_location_translations(self, loc_id):
                 )
                 continue
 
-            nominatim_result = data[0]
-            address = nominatim_result.get("address", {})
-            translation_data["city_translation"] = (
-                address.get("city") or address.get("town") or address.get("village")
-            )
-            translation_data["state_translation"] = address.get("state")
-            translation_data["country_translation"] = address.get("country")
+            translation_data = translation_fields_for_location(instance, data[0])
 
         except requests.exceptions.RequestException as e:
             logger.error(
@@ -139,18 +153,19 @@ def fetch_and_create_location_translations(self, loc_id):
             )
             raise self.retry(exc=e, countdown=60 * (self.request.retries + 1))
 
-        formatted_name = format_location_name(nominatim_result).get("name")
-        translation_data["name_translation"] = formatted_name or instance.name
+        translation_data["name_translation"] = (
+            translation_data["name_translation"] or instance.name
+        )
+
+        existing = existing_by_language.get(language.id)
+        if existing is not None:
+            _fill_empty_translation_fields(existing, translation_data, locale)
+            continue
 
         try:
             with transaction.atomic():
                 LocationTranslation.objects.create(
-                    location=instance,
-                    language_id=language.id,
-                    name_translation=translation_data["name_translation"],
-                    city_translation=translation_data["city_translation"],
-                    state_translation=translation_data["state_translation"],
-                    country_translation=translation_data["country_translation"],
+                    location=instance, language_id=language.id, **translation_data
                 )
                 logger.info(f"Translation created for {instance.pk} in {locale}.")
         except IntegrityError as e:
@@ -163,6 +178,23 @@ def fetch_and_create_location_translations(self, loc_id):
                 f"unknown error while saving translation for {instance.pk}/{language.id}: {e}"
             )
             continue
+
+
+def _fill_empty_translation_fields(translation, translation_data, locale):
+    """Fill the empty fields of an existing translation; keep the rest."""
+    changed = [
+        field
+        for field, value in translation_data.items()
+        if value and not getattr(translation, field)
+    ]
+    for field in changed:
+        setattr(translation, field, translation_data[field])
+    if changed:
+        translation.save(update_fields=changed)
+        logger.info(
+            f"Translation of {translation.location_id} in {locale} completed: "
+            f"{', '.join(changed)}."
+        )
 
 
 def _get_period_keys_for_dt(dt):
