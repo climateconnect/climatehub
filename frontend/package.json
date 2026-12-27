@@ -55,7 +55,6 @@
     "dayjs": "^1.11.7",
     "dotenv": "^8.2.0",
     "eslint-config-next": "15.5.19",
-    "globby": "^11.0.1",
     "html-react-parser": "^6.1.2",
     "humanize-duration": "^3.22.0",
     "ical-generator": "^11.0.0",
